@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, test, vi } from 'vitest';
 import ElectionLab from './ElectionLab';
@@ -35,12 +35,9 @@ test('keyboard navigation reaches the region selector and exposes the NI allocat
   const { rerender } = render(<ElectionLab data={data} status="ready" state={currentState} onStateChange={onStateChange} />);
 
   userEvent.tab();
-  expect(document.activeElement).toHaveAttribute('href', '#lab-seat-counterfactual');
-  userEvent.tab();
-  userEvent.tab();
-  userEvent.tab();
-  userEvent.tab();
+  expect(document.activeElement).toHaveTextContent('Teach a class');
   const selector = screen.getByRole('combobox', { name: 'Inspect region' });
+  for (let index = 0; index < 40 && document.activeElement !== selector; index += 1) userEvent.tab();
   expect(document.activeElement).toBe(selector);
   fireEvent.change(selector, { target: { value: 'Northern Ireland' } });
   expect(onStateChange).toHaveBeenCalledWith({ ...currentState, region: 'Northern Ireland' });
@@ -55,4 +52,15 @@ test('does not silently replace a release or model pinned in a shared link', () 
   expect(screen.getByRole('alert')).toHaveTextContent(/different data release, model, or assumption set/);
   expect(screen.queryByRole('table', { name: /National party seat totals/ })).not.toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Open the available v1 model' })).toBeInTheDocument();
+});
+
+test('the sensitivity table sorts its displayed seat rows from the column controls', () => {
+  render(<ElectionLab data={data} status="ready" state={currentState} />);
+
+  const table = screen.getByRole('table', { name: /candidate-level winner margins/ });
+  const constituencySort = within(table).getByRole('button', { name: 'Constituency' });
+  fireEvent.click(constituencySort);
+  expect(constituencySort.closest('th')).toHaveAttribute('aria-sort', 'ascending');
+  const names = within(table).getAllByRole('row').slice(1).map((row) => row.querySelector('th').childNodes[0].textContent.trim());
+  expect(names).toEqual([...names].sort((left, right) => left.localeCompare(right, 'en-GB')));
 });

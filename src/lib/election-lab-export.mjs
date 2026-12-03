@@ -1,7 +1,8 @@
 import { downloadCsvRows } from './share.js';
 import { compare2019NotionalWith2024, modelFixedVoteDhondt } from './election-lab.mjs';
+import { ELECTION_LAB_SENSITIVITY_VERSION, runElectionLabSensitivity } from './election-lab-sensitivity.mjs';
 
-const CSV_HEADERS = [
+const BASE_CSV_HEADERS = [
   'record_type', 'release_id', 'model_version', 'assumption_set_id', 'assumptions', 'region',
   'list_id', 'list_or_candidate', 'party', 'fixed_2024_votes', 'fixed_2024_vote_share',
   'fptp_2024_seats', 'regional_list_dhondt_seats', 'seat_change', 'notional_2019_votes',
@@ -9,6 +10,15 @@ const CSV_HEADERS = [
   'declared_2024_vote_share', 'declared_2024_seats', 'boundary_set_id',
   'release_artifact_sha256', 'source_urls',
 ];
+const SENSITIVITY_CSV_HEADERS = [
+  'sensitivity_model_version', 'scenario_scope', 'scenario_target_party', 'run_a_method_version',
+  'run_a_swing_pp', 'run_b_method_version', 'focus_region', 'focus_swing_pp', 'off_focus_swing_pp',
+  'baseline_target_party_share', 'run_a_target_party_share', 'run_b_target_party_share',
+  'aggregate_difference_pp', 'constituency_id', 'constituency_name', 'baseline_winner',
+  'run_a_winner', 'run_b_winner', 'run_a_winner_changed', 'run_b_winner_changed',
+  'baseline_margin_pp', 'run_a_margin_pp', 'run_b_margin_pp', 'comparison_reason',
+];
+const CSV_HEADERS = [...BASE_CSV_HEADERS, ...SENSITIVITY_CSV_HEADERS];
 
 function releaseMetadata({ manifest, state = {} }) {
   return {
@@ -55,7 +65,47 @@ export function electionLabCsvRows({ manifest, declared, notional, state = {} })
     party.notional2019Seats, party.declared2024Votes, party.declared2024VoteShare,
     party.declared2024Seats, meta.boundarySetId, meta.artifactHashes, meta.sourceUrls,
   ]));
-  return { headers: CSV_HEADERS, rows, model, bridge, metadata: meta };
+  const baseRows = rows.map((row) => [...row, ...Array(SENSITIVITY_CSV_HEADERS.length).fill('')]);
+  const pins = state.sensitivity;
+  let sensitivity = null;
+  const sensitivityRows = [];
+  if (pins) {
+    if (pins.releaseId !== manifest.releaseId || pins.baseModelVersion !== manifest.modelVersion
+      || pins.modelVersion !== ELECTION_LAB_SENSITIVITY_VERSION) {
+      throw new Error('The sensitivity share pin does not match the loaded release and model.');
+    }
+    sensitivity = runElectionLabSensitivity(declared.results, pins);
+    const scenarioAssumptions = JSON.stringify({
+      interpretation: 'scenario, not forecast',
+      methodVersion: sensitivity.methodVersion,
+      sensitivityModelVersion: sensitivity.modelVersion,
+      assumptionSetId: pins.assumptionSetId,
+      assumptions: pins.assumptions,
+      scope: sensitivity.scope,
+      targetParty: sensitivity.party,
+      runA: { swingPoints: sensitivity.nationalSwingPoints },
+      runB: {
+        focusRegion: sensitivity.focusRegion,
+        focusMultiplier: sensitivity.focusMultiplier,
+        focusSwingPoints: sensitivity.focusSwingPoints,
+        offFocusSwingPoints: sensitivity.outsideSwingPoints,
+        aggregateMatched: sensitivity.aggregateMatches,
+      },
+    });
+    sensitivity.rows.forEach((row) => sensitivityRows.push([
+      'regional-swing-sensitivity', meta.releaseId, meta.modelVersion, meta.assumptionSetId,
+      scenarioAssumptions, row.region, row.id, row.name, sensitivity.party, row.validVotes,
+      row.baselineTargetShare, '', '', '', '', '', '', '', '', '', meta.boundarySetId,
+      meta.artifactHashes, meta.sourceUrls,
+      sensitivity.modelVersion, sensitivity.scope, sensitivity.party, sensitivity.methodVersion,
+      sensitivity.nationalSwingPoints, sensitivity.methodVersion, sensitivity.focusRegion,
+      sensitivity.focusSwingPoints, sensitivity.outsideSwingPoints ?? '', sensitivity.baselineTargetShare,
+      sensitivity.runATargetShare, sensitivity.runBTargetShare, sensitivity.aggregateDifference * 100,
+      row.id, row.name, row.before.winner, row.a.winner, row.b.winner, row.aFlip, row.bFlip,
+      row.before.marginPoints, row.a.marginPoints, row.b.marginPoints, row.reason,
+    ]));
+  }
+  return { headers: CSV_HEADERS, rows: [...baseRows, ...sensitivityRows], model, bridge, metadata: meta, sensitivity };
 }
 
 export function downloadElectionLabCsv(data) {

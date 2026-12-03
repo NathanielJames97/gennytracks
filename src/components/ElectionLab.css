@@ -35,6 +35,40 @@
 .lab-error p { margin: 0 0 8px; }
 .lab-secondary-action { min-height: 34px; padding: 6px 10px; border: 1px solid var(--line-soft); border-radius: var(--radius-s); background: var(--panel-2); color: var(--text); font: inherit; cursor: pointer; }
 .lab-secondary-action:hover { border-color: var(--accent-line); color: var(--accent-strong); }
+.lab-pathways { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.lab-path-card { display: grid; gap: 5px; min-height: 70px; padding: 12px; border: 1px solid var(--line-soft); border-radius: var(--radius-s); background: var(--panel-2); color: var(--text); text-align: left; cursor: pointer; }
+.lab-path-card strong { font-size: 14px; }
+.lab-path-card span { color: var(--muted); font-size: 11px; line-height: 1.4; }
+.lab-path-card:hover, .lab-path-card[aria-pressed="true"] { border-color: var(--accent-line); background: var(--accent-dim); }
+.lab-guide { display: grid; gap: 9px; padding: 12px; border: 1px solid var(--accent-line); border-radius: var(--radius-s); background: var(--panel-2); scroll-margin-top: 12px; }
+.lab-guide-heading, .lab-sensitivity-heading, .lab-guide-actions, .lab-guide-actions > div, .lab-sensitivity-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.lab-guide-heading h3, .lab-sensitivity-heading h3 { margin: 3px 0 0; }
+.lab-guide h4 { margin: 0; font-size: 13px; }
+.lab-guide > p { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
+.lab-step-count { color: var(--muted); font-size: 11px; white-space: nowrap; }
+.lab-guide-actions { align-items: stretch; }
+.lab-guide-actions > div { justify-content: flex-end; }
+.lab-guide-actions a { display: inline-flex; align-items: center; text-decoration: none; }
+.lab-primary-action { min-height: 36px; padding: 6px 11px; border: 1px solid var(--accent-line); border-radius: var(--radius-s); background: var(--accent-strong); color: var(--panel); font: inherit; font-weight: 700; cursor: pointer; }
+.lab-primary-action:disabled, .lab-secondary-action:disabled { opacity: .5; cursor: not-allowed; }
+.lab-answer { padding-top: 8px; border-top: 1px solid var(--line-soft); }
+.lab-answer > summary { color: var(--accent-strong); font-size: 11px; font-weight: 700; cursor: pointer; }
+.lab-answer p { margin: 7px 0 0; color: var(--muted); font-size: 11px; line-height: 1.5; }
+.lab-sensitivity { gap: 12px; }
+.lab-sensitivity-heading { align-items: flex-end; }
+.lab-sensitivity-controls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.lab-sensitivity-controls label { display: grid; align-content: start; gap: 5px; color: var(--muted); font-size: 11px; font-weight: 600; line-height: 1.35; }
+.lab-sensitivity-controls input, .lab-sensitivity-controls select { width: 100%; min-width: 0; min-height: 38px; padding: 6px 8px; border: 1px solid var(--line-soft); border-radius: var(--radius-s); background: var(--panel); color: var(--text); font: inherit; }
+.lab-sensitivity-summary { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.lab-sensitivity-toolbar { align-items: center; }
+.lab-sensitivity-table { min-width: 1020px; }
+.lab-sensitivity-table td:last-child { min-width: 250px; }
+.lab-sensitivity-table td strong { display: block; margin-top: 3px; }
+.lab-sort-button { min-height: 32px; padding: 2px; border: 0; background: transparent; color: var(--muted); font: inherit; font-weight: 700; text-align: left; cursor: pointer; }
+.lab-sort-button:hover { color: var(--accent-strong); }
+.lab-sensitivity-method { margin-top: 2px; }
+.lab-sensitivity-method p + p { margin-top: 7px; }
+.election-lab :is(button, a, select, input, summary):focus-visible { outline: 3px solid var(--accent-line); outline-offset: 2px; }
 @media (max-width: 600px) {
   .election-lab { gap: 10px; }
   .election-lab h2 { font-size: 18px; }
@@ -42,4 +76,10 @@
   .lab-summary > div { padding: 7px; }
   .lab-summary strong { font-size: 14px; }
   .lab-quick-links a { flex: 1 1 42%; justify-content: center; text-align: center; }
+  .lab-pathways, .lab-sensitivity-controls { grid-template-columns: 1fr; }
+  .lab-path-card { min-height: 60px; }
+  .lab-guide-actions, .lab-guide-actions > div, .lab-sensitivity-heading, .lab-sensitivity-toolbar { align-items: stretch; flex-direction: column; }
+  .lab-guide-actions > div { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .lab-guide-actions a, .lab-guide-actions button, .lab-sensitivity-heading > button, .lab-sensitivity-toolbar > button { justify-content: center; min-height: 42px; }
+  .lab-sensitivity-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }

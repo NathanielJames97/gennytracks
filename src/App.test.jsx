@@ -1,4 +1,4 @@
-import { render, screen, waitFor, fireEvent } from '@testing-library/react';
+import { render, screen, waitFor, fireEvent, within } from '@testing-library/react';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import App from './App';
@@ -191,7 +191,7 @@ test('opens shared analysis views in Simple when Simple was remembered', async (
 
 test('shows Election Lab, compares the frozen 2024 results, and pins its reproducible share state', async () => {
   mockFetch();
-  render(<App />);
+  const { unmount } = render(<App />);
 
   const entry = await screen.findByRole('tab', { name: 'Election Lab' });
   fireEvent.click(entry);
@@ -200,14 +200,88 @@ test('shows Election Lab, compares the frozen 2024 results, and pins its reprodu
   expect(screen.getByRole('heading', { name: 'The same-boundary 2019 to 2024 bridge' })).toBeInTheDocument();
   expect(await screen.findByRole('button', { name: 'Export Lab CSV' })).toBeEnabled();
 
+  fireEvent.click(screen.getByRole('button', { name: /Teach a class/ }));
+  expect(screen.getByText('Start with the observed result')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Next step' }));
+  expect(screen.getByText('Read the national table')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Next step' }));
+  expect(screen.getByText('Calculate five seats by hand')).toBeInTheDocument();
+  expect(screen.getByRole('table', { name: /allocate five seats across these three lists/ })).toBeInTheDocument();
+  fireEvent.click(screen.getByText('Lecturer note / answer'));
+  expect(screen.getByRole('table', { name: /Five-seat worked allocation/ })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Next step' }));
+  expect(screen.getByText('Inspect Yorkshire and The Humber')).toBeInTheDocument();
+  fireEvent.change(screen.getByRole('combobox', { name: 'Inspect region' }), { target: { value: 'Yorkshire and The Humber' } });
+  expect(screen.getByRole('table', { name: /Yorkshire and The Humber: each list/ })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Next step' }));
+  expect(screen.getByText('Compare Hull and East Yorkshire')).toBeInTheDocument();
+  expect(screen.getByRole('table', { name: /Named constituencies and winner shares/ })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Next step' }));
+  expect(screen.getByText('Name a limit and cite the release')).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole('button', { name: /Build a story/ }));
+  expect(screen.getByRole('table', { name: /Named constituencies and winner shares/ })).toBeInTheDocument();
+  const caseTable = screen.getByRole('table', { name: /Named constituencies and winner shares/ });
+  for (const constituency of [
+    'Kingston upon Hull East', 'Kingston upon Hull North and Cottingham',
+    'Kingston upon Hull West and Haltemprice', 'Beverley and Holderness',
+    'Bridlington and The Wolds', 'Goole and Pocklington',
+  ]) expect(within(caseTable).getByRole('row', { name: new RegExp(constituency) })).toBeInTheDocument();
+  expect(screen.getByText('Separate observation from counterfactual')).toBeInTheDocument();
+  for (let index = 0; index < 4; index += 1) fireEvent.click(screen.getByRole('button', { name: 'Next step' }));
+  expect(screen.getByText('Compare scenarios and preserve provenance')).toBeInTheDocument();
+  expect(screen.getByRole('table', { name: /candidate-level winner margins/ })).toBeInTheDocument();
+  expect(screen.getByText('A/B target shares match within tolerance')).toBeInTheDocument();
+
+  const oldCreateObjectURL = URL.createObjectURL;
+  const oldRevokeObjectURL = URL.revokeObjectURL;
+  const createObjectURL = vi.fn(() => 'blob:lab-export');
+  const revokeObjectURL = vi.fn();
+  Object.defineProperty(URL, 'createObjectURL', { value: createObjectURL, configurable: true, writable: true });
+  Object.defineProperty(URL, 'revokeObjectURL', { value: revokeObjectURL, configurable: true, writable: true });
+  const downloads = [];
+  const anchorClick = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function click() { downloads.push(this.download); });
+  try {
+    fireEvent.click(screen.getByRole('button', { name: 'Export Lab CSV' }));
+    expect(createObjectURL).toHaveBeenCalledOnce();
+    expect(downloads).toEqual(['genny-tracks-election-lab-v1-regional-dhondt.csv']);
+  } finally {
+    anchorClick.mockRestore();
+    if (oldCreateObjectURL) Object.defineProperty(URL, 'createObjectURL', { value: oldCreateObjectURL, configurable: true, writable: true });
+    else delete URL.createObjectURL;
+    if (oldRevokeObjectURL) Object.defineProperty(URL, 'revokeObjectURL', { value: oldRevokeObjectURL, configurable: true, writable: true });
+    else delete URL.revokeObjectURL;
+  }
+
   await waitFor(() => expect(new URLSearchParams(window.location.search).get('view')).toBe('lab'));
   const share = JSON.parse(new URLSearchParams(window.location.search).get('lab'));
   expect(share).toMatchObject({
     releaseId: 'gennytracks-election-lab-v1',
     modelVersion: 'regional-dhondt-fixed-votes-v1',
     assumptionSetId: 'regional-dhondt-fixed-votes-v1',
-    region: 'UK',
+    region: 'Yorkshire and The Humber',
+    journey: 'story',
+    journeyStep: 4,
+    sensitivity: {
+      releaseId: 'gennytracks-election-lab-v1',
+      baseModelVersion: 'regional-dhondt-fixed-votes-v1',
+      modelVersion: 'regional-swing-sensitivity-v1',
+      assumptionSetId: 'declared-slate-uniform-party-share-shift-v1',
+      assumptions: expect.arrayContaining([expect.stringMatching(/valid-vote weights stay fixed/i)]),
+      runs: {
+        A: { methodVersion: 'uniform-party-share-shift-v1', scope: 'GB', party: 'Labour', swingPoints: 4 },
+        B: { methodVersion: 'uniform-party-share-shift-v1', focusRegion: 'Yorkshire and The Humber', focusSwingPoints: 8 },
+      },
+    },
   });
+
+  unmount();
+  mockFetch();
+  const replay = render(<App />);
+  expect(await screen.findByText('Compare scenarios and preserve provenance')).toBeInTheDocument();
+  expect(screen.getByRole('table', { name: /candidate-level winner margins/ })).toBeInTheDocument();
+  expect(screen.getByRole('table', { name: /Named constituencies and winner shares/ })).toBeInTheDocument();
+  replay.unmount();
 });
 
 test('switching the map mode changes the active control', async () => {

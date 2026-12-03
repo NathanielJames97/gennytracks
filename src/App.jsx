@@ -23,6 +23,7 @@ import { calculateBaselineShares, PARTY_SCENARIO_METHOD, simulatePartyShareScena
 import { canonicalPartyName } from './lib/parties.mjs';
 import ElectionLab from './components/ElectionLab';
 import { ELECTION_LAB_MODEL_VERSION, ELECTION_LAB_RELEASE_ID } from './lib/election-lab.mjs';
+import { ELECTION_LAB_SENSITIVITY_VERSION } from './lib/election-lab-sensitivity.mjs';
 import { downloadElectionLabCsv, downloadElectionLabPng } from './lib/election-lab-export.mjs';
 import { buildComparison, filterComparisonPairs, DEFAULT_COMPARISON_FILTERS, COMPARISON_SORTS, comparisonAreas, downloadComparisonCsv } from './lib/comparison';
 import { filterComparisonChoices, resolveComparisonChoice } from './lib/comparison-compatibility';
@@ -683,7 +684,10 @@ export default function App() {
   };
   const labPinIsCurrent = labState.releaseId === labFiles.data.manifest?.releaseId
     && labState.modelVersion === labFiles.data.manifest?.modelVersion
-    && labState.assumptionSetId === labFiles.data.manifest?.method?.id;
+    && labState.assumptionSetId === labFiles.data.manifest?.method?.id
+    && (!labState.sensitivity || (labState.sensitivity.releaseId === labFiles.data.manifest?.releaseId
+      && labState.sensitivity.baseModelVersion === labFiles.data.manifest?.modelVersion
+      && labState.sensitivity.modelVersion === ELECTION_LAB_SENSITIVITY_VERSION));
   const handleExport = () => {
     if (tab === 'lab') return downloadElectionLabCsv(labExportData);
     if (tab === 'compare') return downloadComparisonCsv(comparisonModel, comparisonPairs, election, comparisonDescriptor, comparisonFilters);

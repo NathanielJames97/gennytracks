@@ -1,16 +1,183 @@
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ELECTION_LAB_ASSUMPTIONS,
   ELECTION_LAB_MODEL_VERSION,
   ELECTION_LAB_RELEASE_ID,
+  allocateDhondt,
   compare2019NotionalWith2024,
   modelFixedVoteDhondt,
 } from '../lib/election-lab.mjs';
+import {
+  ELECTION_LAB_SENSITIVITY_VERSION,
+  pinSensitivityRuns,
+  runElectionLabSensitivity,
+} from '../lib/election-lab-sensitivity.mjs';
 import './ElectionLab.css';
 
 const integer = (value) => Number(value).toLocaleString('en-GB');
 const percent = (share) => Number.isFinite(share) ? `${(share * 100).toFixed(1)}%` : 'Not reported';
 const delta = (value) => `${value > 0 ? '+' : ''}${integer(value)}`;
+const HULL_CASE_IDS = ['E14001313', 'E14001314', 'E14001315', 'E14001087', 'E14001127', 'E14001250'];
+const EMPTY_STATE = {};
+const NOOP = () => {};
+const HAND_EXAMPLE = allocateDhondt([
+  { id: 'alpha', label: 'Alpha', votes: 1000 },
+  { id: 'beta', label: 'Beta', votes: 500 },
+  { id: 'gamma', label: 'Gamma', votes: 300 },
+], 5);
+
+const CLASS_STEPS = [
+  {
+    id: 'frame',
+    time: '0–5 minutes',
+    title: 'Start with the observed result',
+    task: 'Read the release and method labels. Complete this sentence: “The 2024 column is ___; the D’Hondt column is ___.” Which values are observations, and which are produced by a rule applied after the election?',
+    answer: 'The 2024 first-past-the-post column is the declared result. The regional D’Hondt column is a counterfactual calculated from the fixed 2024 votes; it is not an observed election result.',
+    link: '#lab-seat-counterfactual',
+    linkLabel: 'Open the 2024 seat table',
+  },
+  {
+    id: 'national',
+    time: '5–12 minutes',
+    title: 'Read the national table',
+    task: 'Choose three parties. Compare their 2024 vote shares and their FPTP and regional list seats. Rank them once by votes and once by each seat column: which differences stand out?',
+    answer: 'A national vote share does not directly set this model’s seats. D’Hondt allocates the existing seat count in each region from votes pooled only within that region.',
+    link: '#lab-seat-counterfactual',
+    linkLabel: 'Compare the national totals',
+  },
+  {
+    id: 'hand',
+    time: '12–23 minutes',
+    title: 'Calculate five seats by hand',
+    task: 'In groups, divide each list’s votes by 1, 2, 3 and further divisors as needed. Award the next seat to the largest available quotient. Record five winners and explain the exact tie.',
+    answer: 'The five awards are Alpha, Alpha, Beta, Alpha, Gamma. The second quotient ties at 500; the documented teaching convention uses the alphabetical list label, so Alpha wins. The result is Alpha 3, Beta 1, Gamma 1.',
+    handExample: true,
+  },
+  {
+    id: 'region',
+    time: '23–34 minutes',
+    title: 'Inspect Yorkshire and The Humber',
+    task: 'Compare this region’s fixed valid votes, seat count and list allocation. Explain why a party’s total comes from the full region, not one constituency. Write a two-sentence caption that names the counterfactual and fixed-vote assumption.',
+    answer: 'Yorkshire and The Humber has 54 seats and 2,221,947 valid votes. The fixed-vote allocation is Labour 24, Conservative 13, Reform UK 9, Green 4 and Liberal Democrats 4. Each named independent remains its own one-candidate list; Northern Ireland is a separate 18-seat region.',
+    link: '#lab-region-detail',
+    linkLabel: 'Open regional allocations',
+  },
+  {
+    id: 'hull',
+    time: '34–43 minutes',
+    title: 'Compare Hull and East Yorkshire',
+    task: 'Use the six-seat table. Count seats where the named winner stays the same, find the boundary with a winner change, then explain why these six seats cannot be described as a separate D’Hondt region.',
+    answer: 'Five of the six seats have the same named winner. Kingston upon Hull West and Haltemprice changes from a Conservative 2019 notional winner to a Labour 2024 declared winner. The subset feeds the full 54-seat Yorkshire and The Humber allocation; it has no separate six-seat allocation.',
+    link: '#lab-hull-case',
+    linkLabel: 'Open the six-seat case table',
+  },
+  {
+    id: 'limits',
+    time: '43–50 minutes',
+    title: 'Name a limit and cite the release',
+    task: 'Pair up: state one claim these tables support and one they cannot establish. Finish the exit ticket: “A newsroom can accurately say ___, but should not infer ___.” Name the release and source families.',
+    answer: 'The model cannot establish turnout changes, candidate entry, tactical shifts, campaign effects or coalition bargaining. Cite gennytracks-election-lab-v1 and the source links below; unavailable data stays missing, not zero.',
+    link: '#lab-method',
+    linkLabel: 'Open method and sources',
+  },
+];
+
+const STORY_STEPS = [
+  {
+    id: 'national',
+    time: '1 · Verify the headline',
+    title: 'Separate observation from counterfactual',
+    task: 'Start with the national table. Keep “2024 declared FPTP” and “fixed-vote regional list D’Hondt” attached to the figures. Which column is observed?',
+    answer: 'FPTP is the declared result. Regional D’Hondt is a rule applied to the same published votes after the election; it is not a forecast or result.',
+    link: '#lab-seat-counterfactual',
+    linkLabel: 'Check the national totals',
+  },
+  {
+    id: 'region',
+    time: '2 · Confirm geography',
+    title: 'Check one region and Northern Ireland',
+    task: 'Inspect the Yorkshire and The Humber allocation, then open Northern Ireland. Confirm that the 18 NI seats are allocated in their own region and their votes are not pooled with Great Britain.',
+    answer: 'The model allocates each region’s existing 2024 seat count separately. Great Britain and Northern Ireland are not interchangeable scopes in the sensitivity workspace.',
+    link: '#lab-region-detail',
+    linkLabel: 'Open regional allocations',
+  },
+  {
+    id: 'hull',
+    time: '3 · Build the local case',
+    title: 'Compare six named boundaries',
+    task: 'Use the Hull and East Yorkshire table below to identify a changed winner and five holds. Describe this as a bounded six-seat case, not an electoral region.',
+    answer: 'The 2019 values are published notional party support on 2024 boundaries, not declared results from 2019. Kingston upon Hull West and Haltemprice is the changed-winner example.',
+    link: '#lab-hull-case',
+    linkLabel: 'Open the six-seat case table',
+  },
+  {
+    id: 'bridge',
+    time: '4 · Check the time comparison',
+    title: 'Label 2019 as notional',
+    task: 'Read the same-boundary 2019 to 2024 bridge. Keep the phrase “published notional on 2024 boundaries” beside every 2019 comparison.',
+    answer: 'The 2019 snapshot is a published model, not constituency declarations on the 2019 boundaries. The bridge compares it with declared 2024 results on the same 2024 codes.',
+    link: '#lab-2019-bridge',
+    linkLabel: 'Open the same-boundary bridge',
+  },
+  {
+    id: 'sensitivity',
+    time: '5 · Stress-test and export',
+    title: 'Compare scenarios and preserve provenance',
+    task: 'Run the Yorkshire A/B sensitivity. Check its scope, actual weighted-share match and changed-winner rows. Then copy the share URL and use Export Lab CSV; retain its method, release hash and source columns.',
+    answer: 'The scenarios keep 2024 votes and candidate slates fixed. Report them as sensitivity cases, not predictions. The copied URL pins release, model, inputs and assumptions so the comparison can be replayed.',
+    link: '#lab-sensitivity',
+    linkLabel: 'Open the A/B workspace',
+  },
+];
+
+function hullCaseRows(data) {
+  const declared = new Map(data.declared.results.map((seat) => [seat.id, seat]));
+  const notional = new Map(data.notional.results.map((seat) => [seat.id, seat]));
+  return HULL_CASE_IDS.map((id) => {
+    const current = declared.get(id);
+    const prior = notional.get(id);
+    if (!current || !prior) return null;
+    return { id, name: current.name, prior, current };
+  }).filter(Boolean);
+}
+
+function normalizedSensitivity(input, scope, model, parties) {
+  const requestedScope = input?.scope === 'NI' ? 'NI' : (scope === 'NI' ? 'NI' : 'GB');
+  const regions = model.regions.filter((region) => requestedScope === 'NI'
+    ? region.name === 'Northern Ireland' : region.name !== 'Northern Ireland');
+  const candidateFocus = input?.focusRegion;
+  const focusRegion = regions.some((region) => region.name === candidateFocus)
+    ? candidateFocus
+    : (requestedScope === 'NI' ? 'Northern Ireland' : 'Yorkshire and The Humber');
+  const rawSwing = Number(input?.nationalSwingPoints);
+  const rawMultiplier = Number(input?.focusMultiplier);
+  return {
+    scope: requestedScope,
+    party: parties.includes(input?.party) ? input.party : 'Labour',
+    nationalSwingPoints: Number.isFinite(rawSwing) ? Math.max(-20, Math.min(20, rawSwing)) : 4,
+    focusRegion,
+    focusMultiplier: Number.isFinite(rawMultiplier) ? Math.max(1, Math.min(4, rawMultiplier)) : 2,
+  };
+}
+
+function sortSensitivity(rows, key, direction) {
+  const value = (row) => {
+    if (key === 'name') return row.name;
+    if (key === 'region') return row.region;
+    if (key === 'before') return row.before.marginPoints;
+    if (key === 'a') return row.a.marginPoints;
+    if (key === 'b') return row.b.marginPoints;
+    if (key === 'reason') return row.reason;
+    if (key === 'flip') return Number(row.aFlip || row.bFlip || row.a.winner !== row.b.winner);
+    return Math.max(row.a.marginPoints, row.b.marginPoints);
+  };
+  return [...rows].sort((a, b) => {
+    const left = value(a);
+    const right = value(b);
+    const result = typeof left === 'string' ? left.localeCompare(right, 'en-GB') : left - right;
+    return (direction === 'desc' ? -result : result) || a.name.localeCompare(b.name, 'en-GB');
+  });
+}
 
 function checkedData(data) {
   const manifest = data?.manifest;
@@ -74,7 +241,7 @@ function RegionalTable({ model, region }) {
   );
 }
 
-export default function ElectionLab({ data, status = 'loading', error, state = {}, onStateChange = () => {} }) {
+export default function ElectionLab({ data, status = 'loading', error, state = EMPTY_STATE, onStateChange = NOOP }) {
   const integrityError = useMemo(() => checkedData(data), [data]);
   const model = useMemo(() => {
     if (integrityError || !data?.declared?.results) return null;
@@ -84,6 +251,31 @@ export default function ElectionLab({ data, status = 'loading', error, state = {
     if (integrityError || !data?.notional || !data?.declared) return [];
     try { return compare2019NotionalWith2024(data.notional, data.declared); } catch { return []; }
   }, [data, integrityError]);
+  const partyOptions = useMemo(() => (model?.parties || []).map((party) => party.party), [model]);
+  const sensitivityConfig = useMemo(() => model?.regions
+    ? normalizedSensitivity(state.sensitivity, state.sensitivity?.scope, model, partyOptions)
+    : { scope: 'GB', party: 'Labour', nationalSwingPoints: 4, focusRegion: 'Yorkshire and The Humber', focusMultiplier: 2 },
+  [data, model, partyOptions, state.sensitivity]);
+  const sensitivity = useMemo(() => {
+    if (!model?.regions || !data?.declared?.results) return null;
+    try { return runElectionLabSensitivity(data.declared.results, sensitivityConfig); } catch { return null; }
+  }, [data, model, sensitivityConfig]);
+  const caseRows = useMemo(() => data?.declared?.results && data?.notional?.results ? hullCaseRows(data) : [], [data]);
+  const [localJourneyStep, setLocalJourneyStep] = useState(0);
+  const [sort, setSort] = useState({ key: 'flip', direction: 'desc' });
+  const [showAllSensitivityRows, setShowAllSensitivityRows] = useState(false);
+  const sensitivityPin = useMemo(() => sensitivity
+    ? pinSensitivityRuns(sensitivity, data.manifest.releaseId, data.manifest.modelVersion)
+    : null, [sensitivity, data]);
+
+  useEffect(() => {
+    if (!sensitivityPin || state.releaseId !== data?.manifest?.releaseId
+      || state.modelVersion !== data?.manifest?.modelVersion
+      || (state.sensitivity && state.sensitivity.modelVersion !== ELECTION_LAB_SENSITIVITY_VERSION)) return;
+    if (JSON.stringify(state.sensitivity) !== JSON.stringify(sensitivityPin)) {
+      onStateChange({ ...state, sensitivity: sensitivityPin });
+    }
+  }, [data, onStateChange, sensitivityPin, state]);
 
   if (status === 'loading' || status === 'idle') return <p className="lab-loading" role="status">Loading the frozen Election Lab data release.</p>;
   if (status === 'error') return <p className="lab-error" role="alert">The Election Lab data could not be loaded: {error?.message || 'network error'}.</p>;
@@ -93,9 +285,44 @@ export default function ElectionLab({ data, status = 'loading', error, state = {
   const region = state.region === 'UK' || model.regions.some((item) => item.name === state.region) ? (state.region || 'UK') : 'UK';
   const selectedRegion = region === 'UK' ? null : model.regions.find((item) => item.name === region);
   const dataComparison = manifest.reconciliation;
+  const hasSensitivityPin = Boolean(state.sensitivity);
   const pinIsCurrent = state.releaseId === manifest.releaseId
     && state.modelVersion === manifest.modelVersion
-    && state.assumptionSetId === manifest.method.id;
+    && state.assumptionSetId === manifest.method.id
+    && (!hasSensitivityPin || (state.sensitivity.releaseId === manifest.releaseId
+      && state.sensitivity.baseModelVersion === manifest.modelVersion
+      && state.sensitivity.modelVersion === ELECTION_LAB_SENSITIVITY_VERSION));
+  const journey = state.journey === 'teach' || state.journey === 'story' ? state.journey : null;
+  const steps = journey === 'story' ? STORY_STEPS : CLASS_STEPS;
+  const stepIndex = journey ? Math.max(0, Math.min(steps.length - 1, Number.isInteger(state.journeyStep) ? state.journeyStep : localJourneyStep)) : 0;
+  const step = steps[stepIndex];
+  const changingSensitivityRows = sensitivity?.rows.filter((row) => row.aFlip || row.bFlip || row.a.winner !== row.b.winner) || [];
+  const sensitivityRows = sortSensitivity(
+    showAllSensitivityRows ? (sensitivity?.rows || []) : changingSensitivityRows,
+    sort.key,
+    sort.direction,
+  );
+
+  const applyLabState = (patch) => onStateChange({
+    ...state,
+    releaseId: manifest.releaseId,
+    modelVersion: manifest.modelVersion,
+    assumptionSetId: manifest.method.id,
+    ...patch,
+  });
+  const applySensitivity = (nextConfig) => {
+    const nextResult = runElectionLabSensitivity(data.declared.results, nextConfig);
+    applyLabState({ sensitivity: pinSensitivityRuns(nextResult, manifest.releaseId, manifest.modelVersion) });
+  };
+  const changeSort = (key) => setSort((current) => ({
+    key,
+    direction: current.key === key && current.direction === 'asc' ? 'desc' : 'asc',
+  }));
+  const sortHeading = (key, label) => (
+    <th scope="col" aria-sort={sort.key === key ? (sort.direction === 'asc' ? 'ascending' : 'descending') : 'none'}>
+      <button type="button" className="lab-sort-button" onClick={() => changeSort(key)}>{label}{sort.key === key ? (sort.direction === 'asc' ? ' ↑' : ' ↓') : ''}</button>
+    </th>
+  );
 
   return (
     <section className="election-lab" aria-labelledby="election-lab-title">
@@ -106,11 +333,144 @@ export default function ElectionLab({ data, status = 'loading', error, state = {
       {!pinIsCurrent && (
         <div className="lab-error" role="alert">
           <p>This shared view is pinned to a different data release, model, or assumption set. The current v1 results are hidden to avoid silently changing the analysis.</p>
-          <button type="button" className="lab-secondary-action" onClick={() => onStateChange({ releaseId: manifest.releaseId, modelVersion: manifest.modelVersion, assumptionSetId: manifest.method.id, region: 'UK' })}>Open the available v1 model</button>
+          <button type="button" className="lab-secondary-action" onClick={() => applyLabState({ region: 'UK', journey: null, journeyStep: 0, sensitivity: sensitivityPin })}>Open the available v1 model</button>
         </div>
       )}
 
       {pinIsCurrent && <>
+        <div className="lab-pathways" role="group" aria-label="Choose an Election Lab starting point">
+          <button type="button" className="lab-path-card" aria-pressed={journey === 'teach'} onClick={() => {
+            setLocalJourneyStep(0);
+            applyLabState({ journey: 'teach', journeyStep: 0, region: 'Yorkshire and The Humber', sensitivity: sensitivityPin });
+          }}>
+            <strong>Teach a class</strong><span>Ready-to-run fixed-vote 2024 exercise</span>
+          </button>
+          <button type="button" className="lab-path-card" aria-pressed={journey === 'story'} onClick={() => {
+            setLocalJourneyStep(0);
+            applyLabState({ journey: 'story', journeyStep: 0, region: 'Yorkshire and The Humber', sensitivity: sensitivityPin });
+          }}>
+            <strong>Build a story</strong><span>Hull and East Yorkshire, 2019 notional to 2024</span>
+          </button>
+        </div>
+
+        {journey && (
+          <section className="lab-guide" aria-labelledby="lab-guide-title">
+            <div className="lab-guide-heading">
+              <div><p className="lab-eyebrow">{journey === 'teach' ? 'Classroom path' : 'Newsroom path'}</p><h3 id="lab-guide-title">{journey === 'teach' ? 'Teach a class' : 'Build a story'}</h3></div>
+              <span className="lab-step-count">{step.time || `Step ${stepIndex + 1} of ${steps.length}`}</span>
+            </div>
+            <h4>{step.title}</h4>
+            <p>{step.task}</p>
+            {step.handExample && <div className="lab-table-wrap lab-hand-inputs">
+              <table className="lab-table">
+                <caption>Hand calculation: allocate five seats across these three lists</caption>
+                <thead><tr><th scope="col">List</th><th scope="col" className="num">Votes</th></tr></thead>
+                <tbody><tr><th scope="row">Alpha</th><td className="num">1,000</td></tr><tr><th scope="row">Beta</th><td className="num">500</td></tr><tr><th scope="row">Gamma</th><td className="num">300</td></tr></tbody>
+              </table>
+            </div>}
+            <div className="lab-guide-actions">
+              <a className="lab-secondary-action" href={step.link}>{step.linkLabel}</a>
+              <div>
+                <button type="button" className="lab-secondary-action" disabled={stepIndex === 0} onClick={() => applyLabState({ journeyStep: stepIndex - 1 })}>Previous step</button>
+                <button type="button" className="lab-primary-action" disabled={stepIndex === steps.length - 1} onClick={() => applyLabState({ journeyStep: stepIndex + 1 })}>Next step</button>
+              </div>
+            </div>
+            <details className="lab-answer"><summary>{journey === 'teach' ? 'Lecturer note / answer' : 'Reporting note / answer'}</summary><p>{step.answer}</p>
+              {step.handExample && <>
+                <p>Winning quotient sequence: 1,000 (Alpha), then 500 (Alpha wins the exact tie), 500 (Beta), 333.33 (Alpha), and 300 (Gamma).</p>
+                <div className="lab-table-wrap"><table className="lab-table"><caption>Five-seat worked allocation from the same D’Hondt allocator</caption><thead><tr><th scope="col">List</th><th scope="col" className="num">Seats</th></tr></thead><tbody>{HAND_EXAMPLE.map((list) => <tr key={list.id}><th scope="row">{list.label}</th><td className="num">{list.seats}</td></tr>)}</tbody></table></div>
+              </>}
+            </details>
+          </section>
+        )}
+
+        {(journey === 'story' || (journey === 'teach' && step.id === 'hull')) && (
+          <section className="lab-section" id="lab-hull-case" aria-labelledby="lab-hull-heading">
+            <h3 id="lab-hull-heading">Hull and East Yorkshire: 2019 notional to 2024 declared</h3>
+            <p className="lab-note">Six named seats inside Yorkshire and The Humber. The 2019 figures are published notional results on 2024 boundaries, not declared results; this subset is not a separate allocation region.</p>
+            <div className="lab-table-wrap">
+              <table className="lab-table lab-hull-table">
+                <caption>Named constituencies and winner shares in the notional 2019 and declared 2024 snapshots</caption>
+                <thead><tr><th scope="col">Constituency</th><th scope="col">2019 notional winner</th><th scope="col" className="num">2019 share</th><th scope="col">2024 declared winner</th><th scope="col" className="num">2024 share</th><th scope="col">Winner changed?</th></tr></thead>
+                <tbody>{caseRows.map(({ id, name, prior, current }) => (
+                  <tr key={id}><th scope="row">{name}</th><td>{prior.partyGroup}</td><td className="num">{percent(prior.winnerShare)}</td><td>{current.partyGroup}</td><td className="num">{percent(current.winnerShare)}</td><td>{prior.partyGroup === current.partyGroup ? 'No' : 'Yes'}</td></tr>
+                ))}</tbody>
+              </table>
+            </div>
+            <p className="lab-note">Included constituencies: Kingston upon Hull East; Kingston upon Hull North and Cottingham; Kingston upon Hull West and Haltemprice; Beverley and Holderness; Bridlington and The Wolds; Goole and Pocklington.</p>
+          </section>
+        )}
+
+        <section className="lab-section lab-sensitivity" id="lab-sensitivity" aria-labelledby="lab-sensitivity-heading">
+          <div className="lab-sensitivity-heading">
+            <div><p className="lab-eyebrow">Scenario workspace · not a forecast</p><h3 id="lab-sensitivity-heading">A/B regional-swing sensitivity</h3></div>
+            <button type="button" className="lab-secondary-action" onClick={() => applySensitivity({ scope: 'GB', party: 'Labour', nationalSwingPoints: 4, focusRegion: 'Yorkshire and The Humber', focusMultiplier: 2 })}>Use Yorkshire example</button>
+          </div>
+          <p className="lab-note">Run A requests the same target-party percentage-point change wherever the declared slate allows it. Run B concentrates a larger change in one region, then calibrates the off-focus change to match Run A’s actual vote-weighted target-party share when possible.</p>
+          <div className="lab-sensitivity-controls">
+            <label>Scope
+              <select value={sensitivityConfig.scope} onChange={(event) => {
+                const nextScope = event.target.value;
+                const nextRegion = nextScope === 'NI' ? 'Northern Ireland' : 'Yorkshire and The Humber';
+                applySensitivity({ ...sensitivityConfig, scope: nextScope, focusRegion: nextRegion });
+              }}><option value="GB">Great Britain · 632 seats · excludes Northern Ireland</option><option value="NI">Northern Ireland · 18 seats only</option></select>
+            </label>
+            <label>Target party
+              <select value={sensitivityConfig.party} onChange={(event) => applySensitivity({ ...sensitivityConfig, party: event.target.value })}>
+                {partyOptions.map((party) => <option key={party} value={party}>{party}</option>)}
+              </select>
+            </label>
+            <label>Run A national change (percentage points)
+              <input type="number" min="-20" max="20" step="0.5" value={sensitivityConfig.nationalSwingPoints} onChange={(event) => applySensitivity({ ...sensitivityConfig, nationalSwingPoints: Number(event.target.value) })} />
+            </label>
+            <label>Run B focus region
+              <select value={sensitivityConfig.focusRegion} onChange={(event) => applySensitivity({ ...sensitivityConfig, focusRegion: event.target.value })}>
+                {model.regions.filter((item) => sensitivityConfig.scope === 'NI' ? item.name === 'Northern Ireland' : item.name !== 'Northern Ireland').map((item) => <option key={item.name} value={item.name}>{item.name}</option>)}
+              </select>
+            </label>
+            <label>Focus multiplier
+              <select value={sensitivityConfig.focusMultiplier} onChange={(event) => applySensitivity({ ...sensitivityConfig, focusMultiplier: Number(event.target.value) })}>
+                <option value="1.5">1.5×</option><option value="2">2×</option><option value="3">3×</option><option value="4">4×</option>
+              </select>
+            </label>
+          </div>
+          {sensitivity && <>
+            <div className="lab-summary lab-sensitivity-summary" aria-label="Vote-weighted scenario comparison">
+              <div><strong>{percent(sensitivity.baselineTargetShare)}</strong><span>baseline {sensitivity.party} share · {sensitivity.scope}</span></div>
+              <div><strong>{percent(sensitivity.runATargetShare)}</strong><span>run A actual weighted share · {sensitivity.nationalSwingPoints > 0 ? '+' : ''}{sensitivity.nationalSwingPoints.toFixed(1)} pp</span></div>
+              <div><strong>{percent(sensitivity.runBTargetShare)}</strong><span>run B actual weighted share · {sensitivity.focusRegion} focus</span></div>
+              <div><strong>{(sensitivity.aggregateDifference * 100 >= 0 ? '+' : '')}{(sensitivity.aggregateDifference * 100).toFixed(3)} pp</strong><span>{sensitivity.aggregateMatches ? 'A/B target shares match within tolerance' : 'A/B target shares could not be matched'}</span></div>
+            </div>
+            <p className="lab-note" role="status">{sensitivity.scopeLabel}. Run B applies {sensitivity.focusSwingPoints.toFixed(1)} pp in {sensitivity.focusRegion}{sensitivity.outsideSwingPoints === null ? ' and has no off-focus region; A and B are identical in this NI-only scope.' : ` and ${sensitivity.outsideSwingPoints.toFixed(1)} pp across the other included regions.`} Shares are weighted by published 2024 valid votes; displayed swings, shares and margins are rounded for reading.</p>
+            <div className="lab-sensitivity-toolbar">
+              <p className="lab-note">Showing {showAllSensitivityRows ? sensitivityRows.length : changingSensitivityRows.length} of {sensitivity.seatCount} seats{showAllSensitivityRows ? '' : ' with a changed winner or a difference between runs'}.</p>
+              <button type="button" className="lab-secondary-action" onClick={() => setShowAllSensitivityRows((value) => !value)}>{showAllSensitivityRows ? 'Show changed seats only' : 'Show every included seat'}</button>
+            </div>
+            {sensitivityRows.length > 0 ? <div className="lab-table-wrap">
+              <table className="lab-table lab-sensitivity-table">
+                <caption>Baseline and two modeled scenario winners with candidate-level winner margins in percentage points; sortable columns</caption>
+                <thead><tr>{sortHeading('name', 'Constituency')}{sortHeading('region', 'Region')}{sortHeading('flip', 'Changed winner')}{sortHeading('before', 'Baseline margin (pp)')}{sortHeading('a', 'Run A margin (pp)')}{sortHeading('b', 'Run B margin (pp)')}{sortHeading('reason', 'Why the runs differ')}</tr></thead>
+                <tbody>{sensitivityRows.map((row) => (
+                  <tr key={row.id}>
+                    <th scope="row">{row.name}<small>Baseline winner: {row.before.winner}</small></th>
+                    <td>{row.region}</td>
+                    <td><strong>A: {row.a.winner}</strong>{row.aFlip ? <small>Winner changed</small> : <small>Holds baseline</small>}<strong>B: {row.b.winner}</strong>{row.bFlip ? <small>Winner changed</small> : <small>Holds baseline</small>}</td>
+                    <td className="num">{row.before.marginPoints.toFixed(1)}</td>
+                    <td className="num">{row.a.marginPoints.toFixed(1)}</td>
+                    <td className="num">{row.b.marginPoints.toFixed(1)}</td>
+                    <td>{row.reason}</td>
+                  </tr>
+                ))}</tbody>
+              </table>
+            </div> : <p className="lab-note">No winner changes under these assumptions. Use “Show every included seat” to inspect all baseline margins.</p>}
+          </>}
+          <details className="lab-method lab-sensitivity-method"><summary>Technical method and limitations</summary>
+            <p><strong>Run A:</strong> the existing declared-slate uniform-party-share-shift method redistributes the target party’s share against all other declared candidates in each constituency. Missing target candidates do not receive votes; zero-share and 100% caps apply.</p>
+            <p><strong>Run B:</strong> the same method applies the chosen multiplier in the focus region. Outside it, a single uniform swing is solved by bisection against Run A’s measured target-party aggregate, weighted by published valid votes. Calibration includes local candidate eligibility and share caps; a boundary case may not be matchable and is reported as such. A single-region scope has no off-focus seats, so A and B coincide.</p>
+            <p>The candidate slate, turnout, boundaries and baseline votes are fixed. This is a sensitivity exercise, not a forecast; it does not model entrants, tactical voting, campaign effects, uncertainty, or actual vote-count rounding. Release {manifest.releaseId}; D’Hondt base model {manifest.modelVersion}; sensitivity model {ELECTION_LAB_SENSITIVITY_VERSION}; swing method {sensitivity?.methodVersion}.</p>
+          </details>
+        </section>
+
         <nav className="lab-quick-links" aria-label="Election Lab sections">
           <a href="#lab-seat-counterfactual">2024 seat counterfactual</a>
           <a href="#lab-region-detail">Regional allocations</a>
@@ -180,7 +540,7 @@ export default function ElectionLab({ data, status = 'loading', error, state = {
           </div>
         </section>
 
-        <details className="lab-method" id="lab-method" open>
+        <details className="lab-method" id="lab-method">
           <summary>Method, caveats, release and sources</summary>
           <p><strong>Model:</strong> {manifest.method.name}. The nine English regions, Wales, Scotland and Northern Ireland each allocate their own 2024 seat count. Exact quotient ties use the documented alphabetical list-label rule, then a stable list ID; this deterministic teaching convention is not a statutory countback rule.</p>
           <ul>{ELECTION_LAB_ASSUMPTIONS.map((assumption) => <li key={assumption}>{assumption}</li>)}</ul>

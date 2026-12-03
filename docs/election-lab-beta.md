@@ -119,14 +119,72 @@ preflight; no one has been contacted.
   tables, regional selection, methods, sources, and release integrity state.
 - `src/lib/share.js`, `src/lib/election-lab-export.mjs`, and tests: pinned
   share state, attributed CSV/PNG layouts, and CSV formula protection.
+- `src/lib/election-lab-sensitivity.mjs` and tests: A/B regional swing using
+  the existing declared-slate method and valid-vote-weighted calibration.
+- `src/components/ElectionLab.jsx` and `.css`, component/App/export tests:
+  guided class and newsroom paths, the named six-seat Hull case, sortable
+  sensitivity table, scenario pins, and sourced CSV rows.
 - `src/App.jsx` and `src/App.test.jsx`: visible simple/advanced entry point,
   lazy release loading, and Lab exports.
 - `README.md` and the seminar, newsroom, pilot, and status documents in `docs/`.
 
+## Guided journeys and swing sensitivity checkpoint (2026-12-03)
+
+The Lab now opens with two entry points that use the frozen v1 results and the
+same analysis engine: **Teach a class** and **Build a story**. The class path
+turns the 50-minute seminar into six timed in-app tasks, including a five-seat
+D’Hondt hand exercise whose answer uses the existing allocator. The newsroom
+path turns the copy-desk walkthrough into five in-app steps and a table-first
+Hull and East Yorkshire case
+with these six seats named explicitly: Kingston upon Hull East; Kingston upon
+Hull North and Cottingham; Kingston upon Hull West and Haltemprice; Beverley
+and Holderness; Bridlington and The Wolds; and Goole and Pocklington. Its 2019
+values are labelled published notional results on 2024 boundaries.
+
+The A/B workspace is labelled as a scenario, not a forecast. Run A uses the
+existing declared-slate uniform share-shift method. Run B concentrates the
+requested swing in one region and solves a uniform off-focus change against
+Run A's *measured*, valid-vote-weighted target-party share. The screen reports
+when the share caps or candidate eligibility prevent a match. Great Britain
+(632 seats, Northern Ireland excluded) and Northern Ireland (18 seats only)
+are separate scopes. The default Labour +4.0 pp GB example puts +8.0 pp in
+Yorkshire and The Humber and balances with +3.7 pp outside it when displayed
+to one decimal; the higher precision is retained only in the replay pin. The
+measured aggregate difference is below 1e-12 pp. The changed-winner table reports
+candidate-level margins in percentage points and has sortable columns. No
+fractional scenario vote totals are presented as forecast counts.
+
+Share URLs include the frozen release, base and sensitivity model versions,
+run A inputs, run B focus and balancing inputs, and the stated assumptions.
+The existing CSV export includes one sourced sensitivity row per included
+seat with run methods, outcomes, margins, release artifact hashes, and source
+URLs. The map remains secondary to the accessible tables; the guide, controls,
+and table affordances have keyboard focus states and narrow-screen layouts.
+
+Verification for this checkpoint:
+
+- `npm test -- --run src/lib/election-lab-sensitivity.test.js
+  src/components/ElectionLab.test.jsx src/App.test.jsx
+  src/lib/election-lab-export.test.js src/lib/share.test.js`: passed, 5 files,
+  38 tests. The App test completes both in-app journeys, checks the six named
+  constituencies, opens the A/B table, clicks CSV export, and reloads the App
+  from the serialized URL to verify replayed steps and tables.
+- Mathematical cases cover the real 632-seat GB aggregate, 18-seat NI-only
+  identity, negative swing, absent target candidates, zero valid votes, and a
+  deliberately unmatchable capped swing. CSV tests verify full-width rows,
+  release hashes, source links, both run configurations, and scenario labels.
+- A fresh interactive browser replay, screen-reader review, and physical phone
+  testing are not verified in this environment. No preview was deployed and
+  no lecturer/newsroom pilot participants were invited.
+- No new dependencies or release-data changes. The previous two local commits
+  remain unchanged. This source checkpoint is recorded in a local feature
+  commit; it is not deployed or pushed.
+
 ## Next action
 
 Continue locally with `npm start -- --host 127.0.0.1` from this checkout for
-lecturer and newsroom review. Before inviting anyone or publishing a preview,
+lecturer and newsroom review; then test the two journeys and a copied link in
+a fresh phone-sized browser. Before inviting anyone or publishing a preview,
 configure and verify an Access-protected beta hostname, then test anonymous
 denial and unchanged production. Human lecturer and newsroom review remains
 separate from this code candidate.

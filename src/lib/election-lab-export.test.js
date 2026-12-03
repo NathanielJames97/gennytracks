@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
 import { buildElectionLabPngLayout, electionLabCsvRows } from './election-lab-export.mjs';
+import { pinSensitivityRuns, runElectionLabSensitivity } from './election-lab-sensitivity.mjs';
 import { csvRowsToText } from './share';
 
 const releaseDir = join(process.cwd(), 'public', 'data', 'lab-releases', 'v1');
@@ -26,6 +27,40 @@ describe('Election Lab exports', () => {
 
   test('CSV cells retain formula-injection protection', () => {
     expect(csvRowsToText(['name'], [['=1+1']])).toBe('"name"\r\n"\'=1+1"');
+  });
+
+  test('sensitivity CSV rows pin both runs, aggregate matching, margins, hashes, and sources', () => {
+    const result = runElectionLabSensitivity(data.declared.results, {
+      scope: 'GB', party: 'Labour', nationalSwingPoints: 4,
+      focusRegion: 'Yorkshire and The Humber', focusMultiplier: 2,
+    });
+    const state = {
+      ...data.state,
+      sensitivity: pinSensitivityRuns(result, data.manifest.releaseId, data.manifest.modelVersion),
+    };
+    const exported = electionLabCsvRows({ ...data, state });
+    const scenarioRows = exported.rows.filter((row) => row[0] === 'regional-swing-sensitivity');
+    const index = Object.fromEntries(exported.headers.map((header, position) => [header, position]));
+
+    expect(scenarioRows).toHaveLength(632);
+    expect(exported.rows.every((row) => row.length === exported.headers.length)).toBe(true);
+    expect(exported.headers).toContain('comparison_reason');
+    expect(scenarioRows[0][index.sensitivity_model_version]).toBe('regional-swing-sensitivity-v1');
+    expect(scenarioRows[0][index.run_a_swing_pp]).toBe(4);
+    expect(scenarioRows[0][index.focus_region]).toBe('Yorkshire and The Humber');
+    expect(scenarioRows[0][index.aggregate_difference_pp]).toBeCloseTo(0, 6);
+    expect(scenarioRows.some((row) => row[index.run_a_winner_changed] || row[index.run_b_winner_changed])).toBe(true);
+    const csv = csvRowsToText(exported.headers, exported.rows);
+    expect(csv).toContain('https://electionresults.parliament.uk/');
+    expect(csv).toContain('2024.json:');
+    expect(csv).toContain('scenario, not forecast');
+  });
+
+  test('rejects an export pin tied to another sensitivity version', () => {
+    expect(() => electionLabCsvRows({
+      ...data,
+      state: { ...data.state, sensitivity: { releaseId: data.manifest.releaseId, baseModelVersion: data.manifest.modelVersion, modelVersion: 'future-model' } },
+    })).toThrow(/sensitivity share pin does not match/i);
   });
 
   test('PNG layout includes methods, attributions, and the same-boundary bridge', () => {
