@@ -12,6 +12,7 @@ const data = {
   notional: JSON.parse(readFileSync(join(releaseDir, '2019-notional-2024.json'), 'utf8')),
   geometry: JSON.parse(readFileSync(join(releaseDir, '2024-boundaries.geojson'), 'utf8')),
 };
+const pollsData = JSON.parse(readFileSync(join(process.cwd(), 'public', 'data', 'polls.json'), 'utf8'));
 const currentState = {
   releaseId: 'gennytracks-election-lab-v1',
   modelVersion: 'regional-dhondt-fixed-votes-v1',
@@ -28,6 +29,70 @@ test('shows accessible national, regional, and same-boundary result tables with 
   expect(screen.getByRole('table', { name: /published 2019 notional snapshot and declared 2024 results/ })).toBeInTheDocument();
   expect(screen.getByRole('link', { name: /House of Commons Library/ })).toHaveAttribute('href', 'https://commonslibrary.parliament.uk/research-briefings/cbp-10009/');
   expect(screen.getByText(/illustrative counterfactual, not an election result/i)).toBeInTheDocument();
+});
+
+test('replays only after source publication, pins inputs, and scores the held-out GB result', () => {
+  const onStateChange = vi.fn();
+  const props = { data, status: 'ready', pollsData, pollsStatus: 'ready', state: currentState, onStateChange };
+  const { rerender } = render(<ElectionLab {...props} />);
+
+  expect(screen.getByRole('table', { name: /Reported Ipsos voting-intention inputs actually admitted/ })).toBeInTheDocument();
+  expect(screen.getByRole('table', { name: /GB model error against the separate held-out 2024 declared result/ })).toHaveTextContent('632');
+  expect(screen.getByText(/cannot establish availability before voting closed/)).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole('button', { name: /Build a story/ }));
+  let newsroomState = onStateChange.mock.calls.at(-1)[0];
+  rerender(<ElectionLab {...props} state={newsroomState} />);
+  for (let index = 0; index < 4; index += 1) {
+    onStateChange.mockClear();
+    fireEvent.click(screen.getByRole('button', { name: 'Next step' }));
+    newsroomState = onStateChange.mock.calls.at(-1)[0];
+    rerender(<ElectionLab {...props} state={newsroomState} />);
+  }
+  expect(screen.getByRole('heading', { name: 'Check what was public by the cutoff' })).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'Open the as-of replay' })).toHaveAttribute('href', '#lab-historical-replay');
+
+  onStateChange.mockClear();
+  const asOf = screen.getByLabelText(/Replay as-of date/);
+  fireEvent.change(asOf, { target: { value: '2024-07-03' } });
+  const july3State = onStateChange.mock.calls.at(-1)[0];
+  expect(july3State.historicalReplay).toMatchObject({
+    version: 'dated-poll-replay-v1',
+    asOf: '2024-07-03',
+    geography: 'GB',
+    method: 'uniform-party-delta-v1',
+    pollArchiveUpdatedAt: pollsData.updatedAt,
+    poll: null,
+  });
+  rerender(<ElectionLab {...props} state={july3State} />);
+  expect(screen.queryByRole('table', { name: /GB model error against the separate held-out 2024 declared result/ })).not.toBeInTheDocument();
+  expect(screen.getByText(/fieldwork that day, but its source page is dated 4 July/)).toBeInTheDocument();
+
+  onStateChange.mockClear();
+  fireEvent.change(screen.getByLabelText(/Replay as-of date/), { target: { value: '2024-07-04' } });
+  const july4State = onStateChange.mock.calls.at(-1)[0];
+  expect(july4State.historicalReplay.poll).toMatchObject({
+    id: 'ipsos-2024-final',
+    fieldworkEnd: '2024-07-03',
+    publishedDate: '2024-07-04',
+    geography: 'GB',
+  });
+  rerender(<ElectionLab {...props} state={july4State} />);
+  expect(screen.getByRole('table', { name: /GB model error against the separate held-out 2024 declared result/ })).toBeInTheDocument();
+  expect(screen.getByRole('table', { name: /Held-out declared GB party seats/ })).toBeInTheDocument();
+});
+
+test('shows an honest empty replay when the archive has no matched 2024 coverage', () => {
+  render(<ElectionLab {...{
+    data,
+    status: 'ready',
+    pollsData: { schemaVersion: 1, updatedAt: '2026-10-09', polls: [] },
+    pollsStatus: 'ready',
+    state: currentState,
+  }} />);
+
+  expect(screen.getByText(/No archived poll is matched/)).toBeInTheDocument();
+  expect(screen.queryByRole('table', { name: /GB model error against the separate held-out 2024 declared result/ })).not.toBeInTheDocument();
 });
 
 test('keyboard navigation reaches the region selector and exposes the NI allocation table', async () => {

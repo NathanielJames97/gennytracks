@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { averagePolls, buildScenarioFromPoll } from './polling';
+import { averagePolls, buildScenarioFromPoll, historicalPollEligibility } from './polling';
 
 const baseline = {
   Labour: 40,
@@ -11,6 +11,22 @@ const baseline = {
 };
 
 describe('polling aggregation and scenario conversion', () => {
+  test('historical replay requires both completed fieldwork and public source date by the cutoff', () => {
+    const poll = JSON.parse(readFileSync('public/data/polls.json', 'utf8')).polls
+      .find((row) => row.id === 'ipsos-2024-final');
+    expect(historicalPollEligibility(poll, { asOf: '2024-07-03', geography: 'GB' })).toMatchObject({
+      eligible: false,
+      fieldworkVerified: true,
+      publicationVerified: true,
+      reasons: ['source publication was after the selected as-of date'],
+    });
+    expect(historicalPollEligibility(poll, { asOf: '2024-07-04', geography: 'GB' }).eligible).toBe(true);
+    expect(historicalPollEligibility({ ...poll, publishedDate: undefined }, { asOf: '2024-07-04' }))
+      .toMatchObject({ eligible: false, publicationVerified: false });
+    expect(historicalPollEligibility(poll, { asOf: '2024-07-04', geography: 'NI' }).eligible).toBe(false);
+    expect(historicalPollEligibility(poll, { asOf: 'not-a-date' }).eligible).toBe(false);
+  });
+
   test('average uses only the latest verified non-MRP poll per pollster and never treats a missing share as zero', () => {
     const polls = [
       { id: 'a-old', pollster: 'A', date: '2026-09-01', geography: 'GB', type: 'voting-intention', shares: { Labour: 40, Conservative: 30 } },

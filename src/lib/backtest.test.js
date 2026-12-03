@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
-import { backtestAllocation, backtestPollToSeats } from './backtest';
+import { backtestAllocation, backtestCarryForward, backtestPollToSeats } from './backtest';
 import { NATIONAL_RAKE_SCENARIO_METHOD, PARTY_SCENARIO_METHOD } from './multi-party-scenario';
 
 const electionA = [
@@ -25,6 +25,29 @@ const electionB = [
 ];
 
 describe('election backtests', () => {
+  test('the audited 2024 Ipsos replay uses the frozen same-boundary baseline and scores GB only', () => {
+    const release = 'public/data/lab-releases/v1/';
+    const baseline = JSON.parse(readFileSync(release + '2019-notional-2024.json', 'utf8')).results;
+    const target = JSON.parse(readFileSync(release + '2024.json', 'utf8')).results;
+    const poll = JSON.parse(readFileSync('public/data/polls.json', 'utf8')).polls
+      .find((row) => row.id === 'ipsos-2024-final');
+    const options = {
+      geography: 'GB',
+      baselineElection: { id: '2019-notional-2024', label: '2019 notional on 2024 boundaries' },
+      targetElection: { id: '2024', label: 'held-out declared 2024 result' },
+    };
+    const baselineScore = backtestCarryForward(baseline, target, options);
+    const pollScore = backtestPollToSeats(baseline, target, poll, options);
+
+    expect(baselineScore.metrics.matchedSeats).toBe(632);
+    expect(pollScore.metrics.matchedSeats).toBe(632);
+    expect(baselineScore.metrics.seatCounts.reduce((total, row) => total + row.actual, 0)).toBe(632);
+    expect(pollScore.metrics.seatCounts.reduce((total, row) => total + row.projected, 0)).toBe(632);
+    expect(Number.isFinite(baselineScore.metrics.meanAbsoluteLocalPartyShareError)).toBe(true);
+    expect(Number.isFinite(pollScore.metrics.meanAbsolutePartySeatError)).toBe(true);
+    expect(pollScore.scenario.source.id).toBe('ipsos-2024-final');
+  });
+
   test('allocation-only score separates eventual national inputs from local allocation accuracy', () => {
     const result = backtestAllocation(electionA, electionB, { baselineElection: { id: 'A' }, targetElection: { id: 'B' } });
     expect(result.kind).toBe('allocation-only');

@@ -288,7 +288,7 @@ export default function App() {
   }, [scenarioBaseSeats]);
   const scenarioGeography = scenario.geography || 'GB';
   const scenarioBaseline = scenarioBaselineSet.byGeography[scenarioGeography] || scenarioBaselineSet.byGeography.GB;
-  const pollsFile = useDataFile(['polling', 'backtest'].includes(tab) ? 'polls.json' : null);
+  const pollsFile = useDataFile(['polling', 'backtest', 'lab'].includes(tab) ? 'polls.json' : null);
   const backtestIds = ['2010', '2015', '2017', '2019', '2019-notional-2024', '2024'];
   const backtestRequests = tab === 'backtest' ? backtestIds.map((id) => {
     const item = manifest?.elections?.find((row) => row.id === id);
@@ -673,6 +673,9 @@ export default function App() {
     data={labFiles.data}
     status={labFiles.status}
     error={labFiles.error}
+    pollsData={pollsFile.data}
+    pollsStatus={pollsFile.status}
+    pollsError={pollsFile.error}
     state={labState}
     onStateChange={setLabState}
   />;

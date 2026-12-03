@@ -130,6 +130,31 @@ export function backtestAllocation(baseSeats, targetSeats, {
   };
 }
 
+/** Hold the baseline constituency vote shares unchanged, then score against a held-out result. */
+export function backtestCarryForward(baseSeats, targetSeats, {
+  geography = 'GB',
+  baselineElection = null,
+  targetElection = null,
+  method = PARTY_SCENARIO_METHOD,
+} = {}) {
+  const baseline = calculateBaselineShares(baseSeats, { geography });
+  const projected = simulatePartyShareScenario(baseSeats, {
+    baselineShares: baseline,
+    requestedShares: baseline.shares,
+    geography,
+    method,
+  });
+  return {
+    kind: 'carry-forward-baseline',
+    method,
+    geography,
+    baselineElection,
+    targetElection,
+    baselineShares: baseline.shares,
+    metrics: scoreProjection(baseSeats, targetSeats, projected, { geography }),
+  };
+}
+
 /** Poll-to-seat test: poll snapshot is run from the prior same-boundary baseline. */
 export function backtestPollToSeats(baseSeats, targetSeats, poll, {
   geography = 'GB',

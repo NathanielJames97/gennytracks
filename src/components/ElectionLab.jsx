@@ -12,6 +12,10 @@ import {
   pinSensitivityRuns,
   runElectionLabSensitivity,
 } from '../lib/election-lab-sensitivity.mjs';
+import { backtestCarryForward, backtestPollToSeats } from '../lib/backtest';
+import { PARTY_SCENARIO_METHOD } from '../lib/multi-party-scenario';
+import { HISTORICAL_POLL_REPLAY_VERSION, historicalPollEligibility } from '../lib/polling';
+import { downloadHistoricalReplayCsv } from '../lib/election-lab-export.mjs';
 import './ElectionLab.css';
 
 const integer = (value) => Number(value).toLocaleString('en-GB');
@@ -20,6 +24,52 @@ const delta = (value) => `${value > 0 ? '+' : ''}${integer(value)}`;
 const HULL_CASE_IDS = ['E14001313', 'E14001314', 'E14001315', 'E14001087', 'E14001127', 'E14001250'];
 const EMPTY_STATE = {};
 const NOOP = () => {};
+const REPLAY_DEFAULT_AS_OF = '2024-07-04';
+const REPLAY_BASELINE_ID = '2019-notional-2024';
+const REPLAY_TARGET_ID = '2024';
+const REPLAY_BASELINE_LABEL = '2019 published notional on 2024 boundaries';
+const REPLAY_TARGET_LABEL = 'held-out declared 2024 result';
+
+function replayPollSnapshot(poll) {
+  if (!poll) return null;
+  return {
+    id: poll.id,
+    pollster: poll.pollster,
+    label: poll.label || '',
+    date: poll.date || '',
+    fieldworkStart: poll.fieldworkStart || '',
+    fieldworkEnd: poll.fieldworkEnd || '',
+    publishedDate: poll.publishedDate || '',
+    geography: poll.geography || '',
+    type: poll.type || '',
+    sourceUrl: poll.sourceUrl || '',
+    sourceLevel: poll.sourceLevel || '',
+    sourceNote: poll.sourceNote || '',
+    shares: Object.fromEntries(Object.entries(poll.shares || {}).sort(([a], [b]) => a.localeCompare(b, 'en-GB'))),
+    backtest: {
+      baselineElectionId: poll.backtest?.baselineElectionId || '',
+      targetElectionId: poll.backtest?.targetElectionId || '',
+    },
+  };
+}
+
+function makeReplayPin({ asOf, poll, pollData, manifest }) {
+  return {
+    version: HISTORICAL_POLL_REPLAY_VERSION,
+    releaseId: manifest.releaseId,
+    releaseModelVersion: manifest.modelVersion,
+    assumptionSetId: manifest.method.id,
+    pollArchiveUpdatedAt: pollData?.updatedAt || null,
+    asOf,
+    geography: 'GB',
+    method: PARTY_SCENARIO_METHOD,
+    poll: replayPollSnapshot(poll),
+  };
+}
+
+function sameReplaySnapshot(a, b) {
+  return JSON.stringify(a) === JSON.stringify(b);
+}
 const HAND_EXAMPLE = allocateDhondt([
   { id: 'alpha', label: 'Alpha', votes: 1000 },
   { id: 'beta', label: 'Beta', votes: 500 },
@@ -118,6 +168,15 @@ const STORY_STEPS = [
     answer: 'The 2019 snapshot is a published model, not constituency declarations on the 2019 boundaries. The bridge compares it with declared 2024 results on the same 2024 codes.',
     link: '#lab-2019-bridge',
     linkLabel: 'Open the same-boundary bridge',
+  },
+  {
+    id: 'replay',
+    time: 'Step 5 of 6',
+    title: 'Check what was public by the cutoff',
+    task: 'Compare the fieldwork end date with the pollster publication date. Set the cutoff to 3 July, observe why completed fieldwork is insufficient, then set it to 4 July and compare the mapped poll run with the no-change 2019 notional baseline. Keep the 2024 result in the held-out column.',
+    answer: 'Ipsos says fieldwork ran 1–3 July and dates its source page 4 July. There is no publication time, so this is date-level evidence only. The result measures a retrospective poll-to-seat mapping; it cannot establish that the source was public before voting closed or serve as a forecast.',
+    link: '#lab-historical-replay',
+    linkLabel: 'Open the as-of replay',
   },
   {
     id: 'sensitivity',
@@ -241,7 +300,16 @@ function RegionalTable({ model, region }) {
   );
 }
 
-export default function ElectionLab({ data, status = 'loading', error, state = EMPTY_STATE, onStateChange = NOOP }) {
+export default function ElectionLab({
+  data,
+  status = 'loading',
+  error,
+  pollsData = null,
+  pollsStatus = 'idle',
+  pollsError,
+  state = EMPTY_STATE,
+  onStateChange = NOOP,
+}) {
   const integrityError = useMemo(() => checkedData(data), [data]);
   const model = useMemo(() => {
     if (integrityError || !data?.declared?.results) return null;
@@ -260,6 +328,49 @@ export default function ElectionLab({ data, status = 'loading', error, state = E
     if (!model?.regions || !data?.declared?.results) return null;
     try { return runElectionLabSensitivity(data.declared.results, sensitivityConfig); } catch { return null; }
   }, [data, model, sensitivityConfig]);
+  const replayDate = state.historicalReplay?.asOf || REPLAY_DEFAULT_AS_OF;
+  const replayCandidates = useMemo(() => (pollsData?.polls || []).filter((poll) => (
+    poll.backtest?.targetElectionId === REPLAY_TARGET_ID
+  )), [pollsData]);
+  const replayEligibilityRows = useMemo(() => replayCandidates.map((poll) => ({
+    poll,
+    eligibility: historicalPollEligibility(poll, { asOf: replayDate, geography: 'GB' }),
+  })), [replayCandidates, replayDate]);
+  const eligibleReplayPoll = replayEligibilityRows.find((row) => row.eligibility.eligible)?.poll || null;
+  const replayPin = state.historicalReplay;
+  const pinnedPoll = replayPin?.poll
+    ? replayCandidates.find((poll) => poll.id === replayPin.poll.id
+      && sameReplaySnapshot(replayPollSnapshot(poll), replayPin.poll)) || null
+    : null;
+  const replayPinError = replayPin && (
+    replayPin.version !== HISTORICAL_POLL_REPLAY_VERSION
+    || replayPin.releaseId !== data?.manifest?.releaseId
+    || replayPin.releaseModelVersion !== data?.manifest?.modelVersion
+    || replayPin.assumptionSetId !== data?.manifest?.method?.id
+    || replayPin.geography !== 'GB'
+    || replayPin.method !== PARTY_SCENARIO_METHOD
+    || (pollsStatus === 'ready' && replayPin.pollArchiveUpdatedAt !== (pollsData?.updatedAt || null))
+    || (pollsStatus === 'ready' && replayPin.poll && !pinnedPoll)
+  ) ? 'This shared replay is pinned to a different release, poll archive, input snapshot, or model. It has not been silently updated.' : '';
+  const selectedReplayPoll = pollsStatus === 'ready' && !replayPinError
+    ? (replayPin ? pinnedPoll : eligibleReplayPoll) : null;
+  const replayScores = useMemo(() => {
+    if (!selectedReplayPoll || !data?.notional?.results || !data?.declared?.results) return null;
+    try {
+      const options = {
+        geography: 'GB',
+        baselineElection: { id: REPLAY_BASELINE_ID, label: REPLAY_BASELINE_LABEL },
+        targetElection: { id: REPLAY_TARGET_ID, label: REPLAY_TARGET_LABEL },
+        method: PARTY_SCENARIO_METHOD,
+      };
+      return {
+        baseline: backtestCarryForward(data.notional.results, data.declared.results, options),
+        poll: backtestPollToSeats(data.notional.results, data.declared.results, selectedReplayPoll, options),
+      };
+    } catch (cause) {
+      return { error: cause.message };
+    }
+  }, [data, selectedReplayPoll]);
   const caseRows = useMemo(() => data?.declared?.results && data?.notional?.results ? hullCaseRows(data) : [], [data]);
   const [localJourneyStep, setLocalJourneyStep] = useState(0);
   const [sort, setSort] = useState({ key: 'flip', direction: 'desc' });
@@ -272,10 +383,27 @@ export default function ElectionLab({ data, status = 'loading', error, state = E
     if (!sensitivityPin || state.releaseId !== data?.manifest?.releaseId
       || state.modelVersion !== data?.manifest?.modelVersion
       || (state.sensitivity && state.sensitivity.modelVersion !== ELECTION_LAB_SENSITIVITY_VERSION)) return;
-    if (JSON.stringify(state.sensitivity) !== JSON.stringify(sensitivityPin)) {
-      onStateChange({ ...state, sensitivity: sensitivityPin });
-    }
-  }, [data, onStateChange, sensitivityPin, state]);
+    const updateSensitivity = JSON.stringify(state.sensitivity) !== JSON.stringify(sensitivityPin);
+    const updateReplayPin = pollsStatus === 'ready' && !state.historicalReplay;
+    if (!updateSensitivity && !updateReplayPin) return;
+    const currentReplayRows = (pollsData?.polls || []).filter((poll) => (
+      poll.backtest?.targetElectionId === REPLAY_TARGET_ID
+    ));
+    const defaultPoll = currentReplayRows.find((poll) => historicalPollEligibility(poll, {
+      asOf: REPLAY_DEFAULT_AS_OF,
+      geography: 'GB',
+    }).eligible) || null;
+    onStateChange({
+      ...state,
+      ...(updateSensitivity ? { sensitivity: sensitivityPin } : {}),
+      ...(updateReplayPin ? { historicalReplay: makeReplayPin({
+        asOf: REPLAY_DEFAULT_AS_OF,
+        poll: defaultPoll,
+        pollData: pollsData,
+        manifest: data.manifest,
+      }) } : {}),
+    });
+  }, [data, onStateChange, pollsData, pollsStatus, sensitivityPin, state]);
 
   if (status === 'loading' || status === 'idle') return <p className="lab-loading" role="status">Loading the frozen Election Lab data release.</p>;
   if (status === 'error') return <p className="lab-error" role="alert">The Election Lab data could not be loaded: {error?.message || 'network error'}.</p>;
@@ -302,6 +430,15 @@ export default function ElectionLab({ data, status = 'loading', error, state = E
     sort.key,
     sort.direction,
   );
+  const replayPartyRows = replayScores && !replayScores.error
+    ? [...new Set([
+      ...replayScores.baseline.metrics.seatCounts.map((row) => row.party),
+      ...replayScores.poll.metrics.seatCounts.map((row) => row.party),
+    ])].sort((a, b) => a.localeCompare(b, 'en-GB')).map((party) => ({
+      party,
+      baseline: replayScores.baseline.metrics.seatCounts.find((row) => row.party === party),
+      poll: replayScores.poll.metrics.seatCounts.find((row) => row.party === party),
+    })) : [];
 
   const applyLabState = (patch) => onStateChange({
     ...state,
@@ -310,6 +447,14 @@ export default function ElectionLab({ data, status = 'loading', error, state = E
     assumptionSetId: manifest.method.id,
     ...patch,
   });
+  const updateReplayDate = (event) => {
+    const asOf = event.target.value || REPLAY_DEFAULT_AS_OF;
+    const poll = replayCandidates.find((candidate) => historicalPollEligibility(candidate, {
+      asOf,
+      geography: 'GB',
+    }).eligible) || null;
+    applyLabState({ historicalReplay: makeReplayPin({ asOf, poll, pollData: pollsData, manifest }) });
+  };
   const applySensitivity = (nextConfig) => {
     const nextResult = runElectionLabSensitivity(data.declared.results, nextConfig);
     applyLabState({ sensitivity: pinSensitivityRuns(nextResult, manifest.releaseId, manifest.modelVersion) });
@@ -475,6 +620,7 @@ export default function ElectionLab({ data, status = 'loading', error, state = E
           <a href="#lab-seat-counterfactual">2024 seat counterfactual</a>
           <a href="#lab-region-detail">Regional allocations</a>
           <a href="#lab-2019-bridge">2019 to 2024 bridge</a>
+          <a href="#lab-historical-replay">Historical poll replay</a>
           <a href="#lab-method">Method and sources</a>
         </nav>
 
@@ -538,6 +684,109 @@ export default function ElectionLab({ data, status = 'loading', error, state = E
               <tfoot><tr><th scope="row">All seats</th><td className="num">100.0%</td><td className="num">650</td><td className="num">100.0%</td><td className="num">650</td><td className="num">—</td></tr></tfoot>
             </table>
           </div>
+        </section>
+
+        <section className="lab-section lab-historical-replay" id="lab-historical-replay" aria-labelledby="lab-replay-heading">
+          <p className="lab-eyebrow">Historical research exercise · not a forecast</p>
+          <h3 id="lab-replay-heading">What was available by the cutoff?</h3>
+          <p className="lab-note">This date-level GB replay maps a dated national voting-intention poll onto the published 2019 notional baseline on 2024 boundaries. The frozen declared 2024 result is held out and used only to score the runs. Northern Ireland's 18 seats are excluded from the poll input and error metrics; the supported comparison is Great Britain, 632 seats.</p>
+          <div className="lab-sensitivity-controls lab-replay-controls">
+            <label htmlFor="lab-replay-asof">Replay as-of date
+              <input id="lab-replay-asof" type="date" min="2024-01-01" max="2024-07-04" value={replayDate} onChange={updateReplayDate} />
+            </label>
+            <p className="lab-note">A poll qualifies only when verified fieldwork end and source publication dates are both on or before this date.</p>
+          </div>
+
+          {pollsStatus === 'loading' && <p role="status" className="lab-note">Loading the dated poll archive.</p>}
+          {pollsStatus === 'idle' && <p role="status" className="lab-note">The dated poll archive has not been loaded for this view.</p>}
+          {pollsStatus === 'error' && <p role="alert" className="lab-error">The dated poll archive could not be loaded: {pollsError?.message || 'network error'}.</p>}
+          {replayPinError && <div className="lab-error" role="alert">
+            <p>{replayPinError}</p>
+            <button type="button" className="lab-secondary-action" onClick={() => {
+              const poll = replayEligibilityRows.find((row) => row.eligibility.eligible)?.poll || null;
+              applyLabState({ historicalReplay: makeReplayPin({ asOf: replayDate, poll, pollData: pollsData, manifest }) });
+            }}>Pin to the available replay data</button>
+          </div>}
+
+          {pollsStatus === 'ready' && !replayPinError && <>
+            {replayCandidates.length > 0 ? <div className="lab-table-wrap">
+              <table className="lab-table lab-replay-availability">
+                <caption>Archived 2024 poll candidates and date-level eligibility for {replayDate}</caption>
+                <thead><tr><th scope="col">Poll</th><th scope="col">Geography</th><th scope="col">Fieldwork ended</th><th scope="col">Source page date</th><th scope="col">Eligibility</th></tr></thead>
+                <tbody>{replayEligibilityRows.map(({ poll, eligibility }) => (
+                  <tr key={poll.id}>
+                    <th scope="row">{poll.pollster} — {poll.label || poll.id}{poll.sourceUrl ? <small><a href={poll.sourceUrl} target="_blank" rel="noreferrer">Open pollster source</a></small> : null}</th>
+                    <td>{poll.geography || 'Not reported'}</td>
+                    <td>{eligibility.fieldworkEnd || 'Not verified'}</td>
+                    <td>{eligibility.publishedDate || 'Not verified'}</td>
+                    <td>{eligibility.eligible ? 'Eligible by date' : `Excluded: ${eligibility.reasons.join('; ')}`}</td>
+                  </tr>
+                ))}</tbody>
+              </table>
+            </div> : <p className="lab-note" role="status">No archived poll is matched to the pinned 2019-notional-to-2024 comparison. No model run is produced; missing input is not set to zero.</p>}
+
+            {selectedReplayPoll && <>
+              <p className="lab-note">Source publication date: {selectedReplayPoll.publishedDate}. Ipsos' page reports fieldwork from {selectedReplayPoll.fieldworkStart} to {selectedReplayPoll.fieldworkEnd}. The source page gives a date, not a publication time or historical timestamp. This replay therefore checks calendar dates only; it cannot establish availability before voting closed or before the 2024 result began to be reported.</p>
+              <div className="lab-table-wrap">
+                <table className="lab-table lab-replay-inputs">
+                  <caption>Reported Ipsos voting-intention inputs actually admitted to this replay</caption>
+                  <thead><tr><th scope="col">Reported category</th><th scope="col" className="num">Poll share</th></tr></thead>
+                  <tbody>{Object.entries(selectedReplayPoll.shares).map(([party, share]) => (
+                    <tr key={party}><th scope="row">{party}</th><td className="num">{Number(share).toFixed(1)}%</td></tr>
+                  ))}</tbody>
+                  <tfoot><tr><th scope="row">Source total after rounding</th><td className="num">{Object.values(selectedReplayPoll.shares).reduce((sum, share) => sum + Number(share), 0).toFixed(1)}%</td></tr></tfoot>
+                </table>
+              </div>
+              <p className="lab-note">Source note: {selectedReplayPoll.sourceNote || 'No additional source note recorded.'} Inputs use the Ipsos GB voting-intention shares, not an MRP seat estimate.</p>
+            </>}
+
+            {!selectedReplayPoll && replayCandidates.length > 0 && <p className="lab-note" role="status">
+              {replayDate === '2024-07-03'
+                ? 'No poll is eligible on 3 July: Ipsos completed fieldwork that day, but its source page is dated 4 July. Completed interviews are not treated as a public poll. No replay is run.'
+                : `No source-verified GB poll matched the published-date and fieldwork cutoff for ${replayDate}. No replay is run and no missing value is treated as zero.`}
+            </p>}
+
+            {replayScores?.error && <p className="lab-error" role="alert">The replay could not be scored with the pinned baseline and target: {replayScores.error}.</p>}
+            {selectedReplayPoll && replayScores && !replayScores.error && <>
+              <div className="lab-table-wrap">
+                <table className="lab-table lab-replay-scores">
+                  <caption>GB model error against the separate held-out 2024 declared result; 632 matched constituencies</caption>
+                  <thead><tr><th scope="col">Run</th><th scope="col" className="num">Local party vote-share MAE</th><th scope="col" className="num">Mean absolute party seat error</th><th scope="col" className="num">Total absolute party seat error</th></tr></thead>
+                  <tbody>
+                    <tr><th scope="row">Carry forward 2019 notional vote shares</th><td className="num">{percent(replayScores.baseline.metrics.meanAbsoluteLocalPartyShareError)} per party/seat</td><td className="num">{replayScores.baseline.metrics.meanAbsolutePartySeatError.toFixed(1)}</td><td className="num">{integer(replayScores.baseline.metrics.totalAbsolutePartySeatError)}</td></tr>
+                    <tr><th scope="row">Ipsos mapped to baseline · uniform local percentage-point method</th><td className="num">{percent(replayScores.poll.metrics.meanAbsoluteLocalPartyShareError)} per party/seat</td><td className="num">{replayScores.poll.metrics.meanAbsolutePartySeatError.toFixed(1)}</td><td className="num">{integer(replayScores.poll.metrics.totalAbsolutePartySeatError)}</td></tr>
+                  </tbody>
+                </table>
+              </div>
+              <div className="lab-table-wrap">
+                <table className="lab-table lab-replay-seat-errors">
+                  <caption>Held-out declared GB party seats and model seat differences</caption>
+                  <thead><tr><th scope="col">Party</th><th scope="col" className="num">Baseline seats</th><th scope="col" className="num">Held-out seats</th><th scope="col" className="num">Baseline error</th><th scope="col" className="num">Poll mapped seats</th><th scope="col" className="num">Poll mapped error</th></tr></thead>
+                  <tbody>{replayPartyRows.map(({ party, baseline, poll }) => (
+                    <tr key={party}><th scope="row">{party}</th><td className="num">{integer(baseline?.projected || 0)}</td><td className="num">{integer(baseline?.actual ?? poll?.actual ?? 0)}</td><td className="num">{delta(baseline?.error || 0)}</td><td className="num">{integer(poll?.projected || 0)}</td><td className="num">{delta(poll?.error || 0)}</td></tr>
+                  ))}</tbody>
+                </table>
+              </div>
+              <p className="lab-note">Share error is mean absolute party-vote-share error within matched GB constituencies; seat errors compare party totals within the same 632-seat scope. Neither score is UK-wide. This single retrospective example is not a validation claim for other elections or dates.</p>
+              <button type="button" className="lab-secondary-action" onClick={() => downloadHistoricalReplayCsv({
+                manifest,
+                asOf: replayDate,
+                geography: 'GB',
+                replayVersion: HISTORICAL_POLL_REPLAY_VERSION,
+                pollArchiveUpdatedAt: pollsData?.updatedAt,
+                pollArchiveProvider: pollsData?.provider,
+                baselineRun: replayScores.baseline,
+                pollRun: replayScores.poll,
+                poll: selectedReplayPoll,
+              })}>Download sourced replay CSV</button>
+              <details className="lab-method lab-replay-method"><summary>Replay method, provenance pins and limitations</summary>
+                <p>Data release {manifest.releaseId}; frozen release model {manifest.modelVersion}; replay method {HISTORICAL_POLL_REPLAY_VERSION}; poll archive updated {pollsData?.updatedAt || 'date unavailable'}; poll snapshot {selectedReplayPoll.id}; source publication date {selectedReplayPoll.publishedDate}; fieldwork end {selectedReplayPoll.fieldworkEnd}; allocation method {PARTY_SCENARIO_METHOD}.</p>
+                <p>The baseline carries the published 2019-notional local party shares forward unchanged. The poll run maps reported national shares into the baseline's party universe, splits the combined SNP/Plaid Cymru category in proportion to baseline support, and normalises the source's rounded 101% total to 100%. The existing uniform local percentage-point method changes only parties present on the 2019-notional ballot; missing source categories are not observations and are not treated as zero.</p>
+                <p>The 2024 declared release is passed only as the held-out scoring target; it does not supply the poll vector or the replay's constituency changes. Same-day publication time is unverified, and the date-level source does not prove the poll was available before polling closed. The comparison is for research and teaching, not a forecast or a general performance estimate.</p>
+                <p>Poll source: <a href={selectedReplayPoll.sourceUrl} target="_blank" rel="noreferrer">{selectedReplayPoll.pollster} source page</a>. The page gives 4 July 2024 and fieldwork 1–3 July 2024, but no publication time. The result and baseline reuse terms remain in the frozen release manifest.</p>
+              </details>
+            </>}
+          </>}
         </section>
 
         <details className="lab-method" id="lab-method">

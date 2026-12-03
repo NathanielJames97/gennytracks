@@ -112,6 +112,7 @@ const LAB_MANIFEST = JSON.parse(readFileSync(join(LAB_RELEASE_DIR, 'manifest.jso
 const LAB_DECLARED = JSON.parse(readFileSync(join(LAB_RELEASE_DIR, '2024.json'), 'utf8'));
 const LAB_NOTIONAL = JSON.parse(readFileSync(join(LAB_RELEASE_DIR, '2019-notional-2024.json'), 'utf8'));
 const LAB_GEOMETRY = JSON.parse(readFileSync(join(LAB_RELEASE_DIR, '2024-boundaries.geojson'), 'utf8'));
+const POLL_ARCHIVE = JSON.parse(readFileSync(join(process.cwd(), 'public', 'data', 'polls.json'), 'utf8'));
 
 function mockFetch({ seats = [SEAT] } = {}) {
   global.fetch = vi.fn((url) => {
@@ -119,6 +120,7 @@ function mockFetch({ seats = [SEAT] } = {}) {
       : url.includes('lab-releases/v1/2024.json') ? LAB_DECLARED
         : url.includes('lab-releases/v1/2019-notional-2024.json') ? LAB_NOTIONAL
           : url.includes('lab-releases/v1/2024-boundaries.geojson') ? LAB_GEOMETRY
+            : url.includes('polls.json') ? POLL_ARCHIVE
             : url.includes('manifest.json') ? MANIFEST
       : url.includes('2024-summary.json') ? SUMMARY
         : url.includes('2024.geojson') ? BOUNDARIES
@@ -229,6 +231,9 @@ test('shows Election Lab, compares the frozen 2024 results, and pins its reprodu
   ]) expect(within(caseTable).getByRole('row', { name: new RegExp(constituency) })).toBeInTheDocument();
   expect(screen.getByText('Separate observation from counterfactual')).toBeInTheDocument();
   for (let index = 0; index < 4; index += 1) fireEvent.click(screen.getByRole('button', { name: 'Next step' }));
+  expect(screen.getByText('Check what was public by the cutoff')).toBeInTheDocument();
+  expect(screen.getByRole('table', { name: /GB model error against the separate held-out 2024 declared result/ })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Next step' }));
   expect(screen.getByText('Compare scenarios and preserve provenance')).toBeInTheDocument();
   expect(screen.getByRole('table', { name: /candidate-level winner margins/ })).toBeInTheDocument();
   expect(screen.getByText('A/B target shares match within tolerance')).toBeInTheDocument();
@@ -261,7 +266,18 @@ test('shows Election Lab, compares the frozen 2024 results, and pins its reprodu
     assumptionSetId: 'regional-dhondt-fixed-votes-v1',
     region: 'Yorkshire and The Humber',
     journey: 'story',
-    journeyStep: 4,
+    journeyStep: 5,
+    historicalReplay: expect.objectContaining({
+      version: 'dated-poll-replay-v1',
+      releaseId: 'gennytracks-election-lab-v1',
+      releaseModelVersion: 'regional-dhondt-fixed-votes-v1',
+      assumptionSetId: 'regional-dhondt-fixed-votes-v1',
+      pollArchiveUpdatedAt: POLL_ARCHIVE.updatedAt,
+      asOf: '2024-07-04',
+      geography: 'GB',
+      method: 'uniform-party-delta-v1',
+      poll: expect.objectContaining({ id: 'ipsos-2024-final', publishedDate: '2024-07-04' }),
+    }),
     sensitivity: {
       releaseId: 'gennytracks-election-lab-v1',
       baseModelVersion: 'regional-dhondt-fixed-votes-v1',
@@ -282,7 +298,7 @@ test('shows Election Lab, compares the frozen 2024 results, and pins its reprodu
   expect(screen.getByRole('table', { name: /candidate-level winner margins/ })).toBeInTheDocument();
   expect(screen.getByRole('table', { name: /Named constituencies and winner shares/ })).toBeInTheDocument();
   replay.unmount();
-});
+}, 15000);
 
 test('switching the map mode changes the active control', async () => {
   mockFetch();

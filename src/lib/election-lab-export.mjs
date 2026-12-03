@@ -114,6 +114,93 @@ export function downloadElectionLabCsv(data) {
   downloadCsvRows(`genny-tracks-${releaseSuffix}-regional-dhondt.csv`, headers, rows);
 }
 
+const REPLAY_CSV_HEADERS = [
+  'row_type', 'as_of_date', 'geography', 'matched_seats', 'baseline_election_id', 'held_out_election_id',
+  'release_id', 'release_model_version', 'replay_model_version', 'poll_archive_updated_at', 'method_version',
+  'poll_id', 'pollster', 'fieldwork_start', 'fieldwork_end', 'source_published_date', 'source_url', 'source_level',
+  'source_note', 'poll_archive_name', 'poll_archive_source_url', 'poll_archive_attribution', 'poll_archive_license',
+  'input_party_shares', 'metric_local_party_share_mae', 'metric_party_seat_mae', 'metric_total_party_seat_error',
+  'party', 'projected_party_seats', 'held_out_party_seats', 'party_seat_error', 'assumptions',
+];
+
+export function historicalReplayCsvRows({
+  manifest,
+  asOf,
+  geography = 'GB',
+  replayVersion,
+  pollArchiveUpdatedAt,
+  baselineRun,
+  pollRun,
+  poll,
+  pollArchiveProvider = {},
+}) {
+  if (!manifest || !baselineRun?.metrics || !pollRun?.metrics || !poll) {
+    throw new Error('A source-verified historical replay and both score rows are required for export.');
+  }
+  const common = {
+    asOf,
+    geography,
+    baselineElection: baselineRun.baselineElection?.id || '',
+    targetElection: pollRun.targetElection?.id || '',
+    release: manifest.releaseId,
+    releaseModel: manifest.modelVersion,
+    replayModel: replayVersion,
+    archiveDate: pollArchiveUpdatedAt || '',
+    pollId: poll.id,
+    pollster: poll.pollster,
+    fieldworkStart: poll.fieldworkStart || '',
+    fieldworkEnd: poll.fieldworkEnd || '',
+    publishedDate: poll.publishedDate || '',
+    sourceUrl: poll.sourceUrl || '',
+    sourceLevel: poll.sourceLevel || '',
+    sourceNote: poll.sourceNote || '',
+    archiveName: pollArchiveProvider.name || '',
+    archiveSourceUrl: pollArchiveProvider.sourceUrl || '',
+    archiveAttribution: pollArchiveProvider.attribution || '',
+    archiveLicense: pollArchiveProvider.license || '',
+    inputShares: JSON.stringify(poll.shares || {}),
+  };
+  const definitions = [
+    {
+      label: 'carry-forward 2019 notional baseline',
+      run: baselineRun,
+      assumptions: 'Keep local 2019 published-notional party shares unchanged on 2024 boundaries.',
+    },
+    {
+      label: 'poll-to-seat replay',
+      run: pollRun,
+      assumptions: (pollRun.scenario?.assumptions || []).join(' | '),
+    },
+  ];
+  const rows = definitions.flatMap(({ label, run, assumptions }) => {
+    const metric = run.metrics;
+    const summary = [
+      'model-score', asOf, geography, metric.matchedSeats, common.baselineElection, common.targetElection,
+      common.release, common.releaseModel, common.replayModel, common.archiveDate,
+      label === 'poll-to-seat replay' ? run.method : baselineRun.method,
+      common.pollId, common.pollster, common.fieldworkStart, common.fieldworkEnd, common.publishedDate,
+      common.sourceUrl, common.sourceLevel, common.sourceNote, common.archiveName, common.archiveSourceUrl,
+      common.archiveAttribution, common.archiveLicense, common.inputShares, metric.meanAbsoluteLocalPartyShareError,
+      metric.meanAbsolutePartySeatError, metric.totalAbsolutePartySeatError, '', '', '', '', assumptions,
+    ];
+    const partyRows = metric.seatCounts.map((entry) => [
+      'party-seat-error', asOf, geography, metric.matchedSeats, common.baselineElection, common.targetElection,
+      common.release, common.releaseModel, common.replayModel, common.archiveDate,
+      run.method, common.pollId, common.pollster, common.fieldworkStart, common.fieldworkEnd,
+      common.publishedDate, common.sourceUrl, common.sourceLevel, common.sourceNote, common.archiveName,
+      common.archiveSourceUrl, common.archiveAttribution, common.archiveLicense, common.inputShares, '', '', '', entry.party,
+      entry.projected, entry.actual, entry.error, assumptions,
+    ]);
+    return [summary, ...partyRows];
+  });
+  return { headers: REPLAY_CSV_HEADERS, rows };
+}
+
+export function downloadHistoricalReplayCsv(data) {
+  const { headers, rows } = historicalReplayCsvRows(data);
+  downloadCsvRows('genny-tracks-historical-poll-replay.csv', headers, rows);
+}
+
 function tableRows(data) {
   const { manifest, declared, notional, state = {} } = data;
   const model = modelFixedVoteDhondt(declared.results);

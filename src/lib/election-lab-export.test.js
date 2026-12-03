@@ -1,9 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
-import { buildElectionLabPngLayout, electionLabCsvRows } from './election-lab-export.mjs';
+import { buildElectionLabPngLayout, electionLabCsvRows, historicalReplayCsvRows } from './election-lab-export.mjs';
 import { pinSensitivityRuns, runElectionLabSensitivity } from './election-lab-sensitivity.mjs';
 import { csvRowsToText } from './share';
+import { backtestCarryForward, backtestPollToSeats } from './backtest';
 
 const releaseDir = join(process.cwd(), 'public', 'data', 'lab-releases', 'v1');
 const data = {
@@ -27,6 +28,41 @@ describe('Election Lab exports', () => {
 
   test('CSV cells retain formula-injection protection', () => {
     expect(csvRowsToText(['name'], [['=1+1']])).toBe('"name"\r\n"\'=1+1"');
+  });
+
+  test('historical replay CSV cites the archived poll and exports both GB score rows', () => {
+    const poll = JSON.parse(readFileSync('public/data/polls.json', 'utf8')).polls
+      .find((row) => row.id === 'ipsos-2024-final');
+    const options = {
+      geography: 'GB',
+      baselineElection: { id: '2019-notional-2024', label: '2019 notional on 2024 boundaries' },
+      targetElection: { id: '2024', label: 'held-out declared 2024 result' },
+    };
+    const baselineRun = backtestCarryForward(data.notional.results, data.declared.results, options);
+    const pollRun = backtestPollToSeats(data.notional.results, data.declared.results, poll, options);
+    const exported = historicalReplayCsvRows({
+      manifest: data.manifest,
+      asOf: '2024-07-04',
+      geography: 'GB',
+      replayVersion: 'dated-poll-replay-v1',
+      pollArchiveUpdatedAt: '2026-10-09',
+      pollArchiveProvider: JSON.parse(readFileSync('public/data/polls.json', 'utf8')).provider,
+      baselineRun,
+      pollRun,
+      poll,
+    });
+    const index = Object.fromEntries(exported.headers.map((header, position) => [header, position]));
+    const csv = csvRowsToText(exported.headers, exported.rows);
+
+    expect(exported.rows.filter((row) => row[0] === 'model-score')).toHaveLength(2);
+    expect(exported.rows.every((row) => row.length === exported.headers.length)).toBe(true);
+    expect(exported.rows[0][index.release_model_version]).toBe(data.manifest.modelVersion);
+    expect(exported.rows[1][index.source_published_date]).toBe('2024-07-04');
+    expect(exported.rows[1][index.source_level]).toBe('pollster publication and topline PDF');
+    expect(exported.rows[1][index.poll_archive_license]).toBe('CC BY 4.0');
+    expect(csv).toContain('https://www.ipsos.com/en-uk/labour-holds-18-point-lead-over-conservatives-final-ipsos-election-poll');
+    expect(csv).toContain('sum to 101.0 after rounding');
+    expect(csv).toContain('632');
   });
 
   test('sensitivity CSV rows pin both runs, aggregate matching, margins, hashes, and sources', () => {

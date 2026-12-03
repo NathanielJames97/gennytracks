@@ -2,6 +2,7 @@ import { canonicalPartyName } from './parties.mjs';
 import { PARTY_SCENARIO_METHOD } from './multi-party-scenario';
 
 const MRP_TYPES = new Set(['mrp', 'multilevel-regression-and-poststratification']);
+export const HISTORICAL_POLL_REPLAY_VERSION = 'dated-poll-replay-v1';
 const SHARE_ALIASES = new Map([
   ['con', 'Conservative'], ['tory', 'Conservative'], ['tories', 'Conservative'],
   ['lab', 'Labour'], ['lib dem', 'Liberal Democrats'], ['lib dems', 'Liberal Democrats'],
@@ -23,6 +24,62 @@ function pollEndDate(poll) {
 export function isMrpPoll(poll) {
   return MRP_TYPES.has(String(poll?.type || '').toLowerCase())
     || /\bmrp\b/i.test(String(poll?.pollster || ''));
+}
+
+function isRealDate(value) {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const time = Date.parse(value + 'T00:00:00Z');
+  return Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === value;
+}
+
+/**
+ * Date-level admission check for a retrospective poll replay. A completed
+ * fieldwork date is not evidence that the poll was publicly available: both
+ * fieldworkEnd and the source's publishedDate must be present and no later
+ * than the selected cutoff. This deliberately does not infer publication
+ * time-of-day from a date-only source page.
+ */
+export function historicalPollEligibility(poll, {
+  asOf,
+  geography = 'GB',
+  baselineElectionId = '2019-notional-2024',
+  targetElectionId = '2024',
+} = {}) {
+  const reasons = [];
+  const validCutoff = isRealDate(asOf);
+  if (!validCutoff) reasons.push('selected as-of date is missing or invalid');
+
+  const fieldworkVerified = isRealDate(poll?.fieldworkEnd);
+  if (!fieldworkVerified) reasons.push('verified fieldwork end date is missing or invalid');
+  else if (validCutoff && poll.fieldworkEnd > asOf) reasons.push('fieldwork ended after the selected as-of date');
+
+  const publicationVerified = isRealDate(poll?.publishedDate);
+  if (!publicationVerified) reasons.push('source publication date is missing or invalid; public availability is unverified');
+  else if (validCutoff && poll.publishedDate > asOf) reasons.push('source publication was after the selected as-of date');
+
+  if (!poll?.sourceUrl || !/^https:\/\//i.test(poll.sourceUrl) || !poll?.sourceLevel) {
+    reasons.push('source URL or source-level provenance is missing');
+  }
+  if (!poll?.geography || poll.geography === 'unverified') reasons.push('geographic coverage is unverified');
+  else if (poll.geography !== geography) reasons.push('poll geography does not match the selected scope');
+  if (isMrpPoll(poll)) reasons.push('MRP seat estimates are not voting-intention poll inputs');
+  if (!poll?.backtest?.baselineElectionId || !poll?.backtest?.targetElectionId) {
+    reasons.push('matched baseline and held-out election IDs are missing');
+  } else if (poll.backtest.baselineElectionId !== baselineElectionId || poll.backtest.targetElectionId !== targetElectionId) {
+    reasons.push('poll is not matched to the pinned baseline and held-out election');
+  }
+  if (!poll?.shares || !Object.keys(poll.shares).length) reasons.push('reported party vote shares are missing');
+
+  return {
+    eligible: reasons.length === 0,
+    asOf: validCutoff ? asOf : null,
+    geography,
+    fieldworkVerified,
+    publicationVerified,
+    fieldworkEnd: poll?.fieldworkEnd || null,
+    publishedDate: poll?.publishedDate || null,
+    reasons,
+  };
 }
 
 /**
