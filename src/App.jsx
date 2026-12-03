@@ -21,6 +21,9 @@ import PollingPanel from './components/PollingPanel';
 import BacktestPanel from './components/BacktestPanel';
 import { calculateBaselineShares, PARTY_SCENARIO_METHOD, simulatePartyShareScenario, isCompleteShareVector } from './lib/multi-party-scenario';
 import { canonicalPartyName } from './lib/parties.mjs';
+import ElectionLab from './components/ElectionLab';
+import { ELECTION_LAB_MODEL_VERSION, ELECTION_LAB_RELEASE_ID } from './lib/election-lab.mjs';
+import { downloadElectionLabCsv, downloadElectionLabPng } from './lib/election-lab-export.mjs';
 import { buildComparison, filterComparisonPairs, DEFAULT_COMPARISON_FILTERS, COMPARISON_SORTS, comparisonAreas, downloadComparisonCsv } from './lib/comparison';
 import { filterComparisonChoices, resolveComparisonChoice } from './lib/comparison-compatibility';
 import './App.css';
@@ -215,8 +218,21 @@ export default function App() {
   const [selectedId, setSelectedId] = useState(routeState.seat || null);
   const [query, setQuery] = useState(routeState.q || '');
   const [tab, setTab] = useState([
-    'overview', 'census', 'correlate', 'seat', 'history', 'compare', 'scenario', 'polling', 'backtest', 'list',
+    'overview', 'census', 'correlate', 'seat', 'history', 'compare', 'scenario', 'polling', 'backtest', 'list', 'lab',
   ].includes(routeState.view) ? routeState.view : 'overview');
+  const [labState, setLabState] = useState(() => routeState.lab || {
+    releaseId: ELECTION_LAB_RELEASE_ID,
+    modelVersion: ELECTION_LAB_MODEL_VERSION,
+    assumptionSetId: ELECTION_LAB_MODEL_VERSION,
+    region: 'UK',
+  });
+  const labFileRequests = tab === 'lab' ? [
+    { id: 'manifest', path: 'lab-releases/v1/manifest.json' },
+    { id: 'declared', path: 'lab-releases/v1/2024.json' },
+    { id: 'notional', path: 'lab-releases/v1/2019-notional-2024.json' },
+    { id: 'geometry', path: 'lab-releases/v1/2024-boundaries.geojson' },
+  ] : [];
+  const labFiles = useDataFiles(labFileRequests);
   const [comparisonDetailsOpen, setComparisonDetailsOpen] = useState(false);
   const [compareId, setCompareId] = useState(routeState.compare || '2019-notional-2024');
   const [compatibleComparisonsOnly, setCompatibleComparisonsOnly] = useState(routeState.compareCompatible === '1');
@@ -437,6 +453,15 @@ export default function App() {
   }, [electionId, requestedElectionId, status, selectedId, seatsById, partyFilter, regionFilter, summary, mode, tab, compareId, manifest, election, compatibleComparisonsOnly]);
 
   useEffect(() => {
+    if (tab !== 'lab') return;
+    if (requestedElectionId !== '2024') {
+      setRequestedElectionId('2024');
+      setSelectedId(null);
+      setProjection(false);
+    }
+  }, [tab, requestedElectionId]);
+
+  useEffect(() => {
     writeShareState({
       election: electionId || requestedElectionId, mode, party: partyFilter, seat: selectedId,
       region: regionFilter,
@@ -445,9 +470,10 @@ export default function App() {
       swingParty: tab === 'scenario' || projection ? scenario.party : null,
       swing: tab === 'scenario' || projection ? scenario.swing : null,
       scenario: tab === 'scenario' || projection ? scenario : null,
+      lab: tab === 'lab' ? labState : null,
       projection: projectionAvailable, comparisonFilters: tab === 'compare' ? comparisonFilters : null,
     });
-  }, [electionId, requestedElectionId, mode, partyFilter, regionFilter, selectedId, tab, compareId, query, scenario, projectionAvailable, comparisonFilters, compatibleComparisonsOnly]);
+  }, [electionId, requestedElectionId, mode, partyFilter, regionFilter, selectedId, tab, compareId, query, scenario, projectionAvailable, comparisonFilters, compatibleComparisonsOnly, labState]);
 
   /**
    * The map's metric lives on the boundary feature properties, while the seat
@@ -642,6 +668,39 @@ export default function App() {
     onUseScenario={(nextScenario) => { setScenario(nextScenario); setProjection(false); setTab('scenario'); }}
   />;
   const backtestPanel = <BacktestPanel elections={historyElections} files={backtestFiles.data} polls={pollsFile.data} />;
+  const labPanel = <ElectionLab
+    data={labFiles.data}
+    status={labFiles.status}
+    error={labFiles.error}
+    state={labState}
+    onStateChange={setLabState}
+  />;
+  const labExportData = {
+    manifest: labFiles.data.manifest,
+    declared: labFiles.data.declared,
+    notional: labFiles.data.notional,
+    state: labState,
+  };
+  const labPinIsCurrent = labState.releaseId === labFiles.data.manifest?.releaseId
+    && labState.modelVersion === labFiles.data.manifest?.modelVersion
+    && labState.assumptionSetId === labFiles.data.manifest?.method?.id;
+  const handleExport = () => {
+    if (tab === 'lab') return downloadElectionLabCsv(labExportData);
+    if (tab === 'compare') return downloadComparisonCsv(comparisonModel, comparisonPairs, election, comparisonDescriptor, comparisonFilters);
+    return downloadCsv((projectionAvailable || tab === 'scenario') ? scenarioSeats : listSeats, tab === 'scenario' ? scenarioDescriptor : election, projectionAvailable || tab === 'scenario', (projectionAvailable || tab === 'scenario') ? scenario : null);
+  };
+  const handleLabPngExport = async () => {
+    try {
+      await downloadElectionLabPng(labExportData);
+      setShareStatus('Election Lab PNG exported.');
+    } catch (exportError) {
+      setShareStatus(`Election Lab PNG could not be exported: ${exportError.message}`);
+    }
+  };
+  const exportDisabled = tab === 'lab' ? labFiles.status !== 'ready' || !labPinIsCurrent
+    : (tab === 'compare' && (!comparisonSeats || !comparisonDescriptor || Boolean(comparisonError)))
+      || (tab === 'scenario' && (!scenarioComplete || Boolean(scenarioError)));
+  const exportLabel = tab === 'compare' ? 'Export comparison' : tab === 'lab' ? 'Export Lab CSV' : 'Export CSV';
 
   const changeExperience = (useSimple) => {
     setSimpleMode(useSimple);
@@ -657,12 +716,13 @@ export default function App() {
     ['list', 'Seats'],
     ...(selected ? [['seat', 'Seat'], ['history', 'History']] : []),
     ['compare', 'Compare'],
+    ['lab', 'Election Lab'],
   ];
 
   return (
     <div className={[
       'App',
-      tab === 'compare' ? 'comparison-app' : ['scenario', 'polling', 'backtest'].includes(tab) ? 'scenario-app' : '',
+      tab === 'compare' ? 'comparison-app' : ['scenario', 'polling', 'backtest', 'lab'].includes(tab) ? 'scenario-app' : '',
       simpleMode ? 'simple-app' : '',
     ].filter(Boolean).join(' ')}>
       <header>
@@ -711,17 +771,15 @@ export default function App() {
                 <summary aria-label="More actions">More</summary>
                 <div>
                   <button type="button" onClick={handleCopyLink}>Copy link</button>
-                  <button type="button" disabled={(tab === 'compare' && (!comparisonSeats || !comparisonDescriptor || Boolean(comparisonError))) || (tab === 'scenario' && (!scenarioComplete || Boolean(scenarioError)))} onClick={() => tab === 'compare'
-                    ? downloadComparisonCsv(comparisonModel, comparisonPairs, election, comparisonDescriptor, comparisonFilters)
-                    : downloadCsv((projectionAvailable || tab === 'scenario') ? scenarioSeats : listSeats, tab === 'scenario' ? scenarioDescriptor : election, projectionAvailable || tab === 'scenario', (projectionAvailable || tab === 'scenario') ? scenario : null)}>{tab === 'compare' ? 'Export comparison' : 'Export CSV'}</button>
+                  <button type="button" disabled={exportDisabled} onClick={handleExport}>{exportLabel}</button>
+                  {tab === 'lab' && <button type="button" disabled={exportDisabled} onClick={() => { void handleLabPngExport(); }}>Export Lab PNG</button>}
                 </div>
               </details>
             </>
           ) : <>
             <button type="button" className="header-action" onClick={handleCopyLink}>Copy link</button>
-            <button type="button" className="header-action" disabled={(tab === 'compare' && (!comparisonSeats || !comparisonDescriptor || Boolean(comparisonError))) || (tab === 'scenario' && (!scenarioComplete || Boolean(scenarioError)))} onClick={() => tab === 'compare'
-              ? downloadComparisonCsv(comparisonModel, comparisonPairs, election, comparisonDescriptor, comparisonFilters)
-              : downloadCsv((projectionAvailable || tab === 'scenario') ? scenarioSeats : listSeats, tab === 'scenario' ? scenarioDescriptor : election, projectionAvailable || tab === 'scenario', (projectionAvailable || tab === 'scenario') ? scenario : null)}>{tab === 'compare' ? 'Export comparison' : 'Export CSV'}</button>
+            <button type="button" className="header-action" disabled={exportDisabled} onClick={handleExport}>{exportLabel}</button>
+            {tab === 'lab' && <button type="button" className="header-action" disabled={exportDisabled} onClick={() => { void handleLabPngExport(); }}>Export Lab PNG</button>}
           </>}
           <div className="experience-toggle" role="group" aria-label="Experience mode">
             <button type="button" className={simpleMode ? 'on' : ''} aria-pressed={simpleMode} onClick={() => changeExperience(true)}>Simple</button>
@@ -755,6 +813,7 @@ export default function App() {
             ['seat', selected ? selected.name : 'Seat'],
             ['history', 'History'],
             ['compare', 'Compare'],
+            ['lab', 'Election Lab'],
             ['scenario', 'Scenario'],
             ['polling', 'Polling'],
             ['backtest', 'Backtest'],
@@ -923,6 +982,7 @@ export default function App() {
           {tab === 'scenario' && (
             simpleMode ? <SimpleFeaturePanel title="Scenario builder" description="Test party support changes, optional regional overrides and projected seat outcomes. Scenarios are illustrations, not forecasts.">{scenarioPanel}</SimpleFeaturePanel> : scenarioPanel
           )}
+          {tab === 'lab' && labPanel}
           {tab === 'polling' && (simpleMode ? <SimpleFeaturePanel title="Polling" description="Review sourced polling snapshots and send a selected observation into the scenario builder.">{pollingPanel}</SimpleFeaturePanel> : pollingPanel)}
           {tab === 'backtest' && (simpleMode ? <SimpleFeaturePanel title="Election backtests" description="Compare historical seat outcomes with the available polling and allocation methods.">{backtestPanel}</SimpleFeaturePanel> : backtestPanel)}
         </div>

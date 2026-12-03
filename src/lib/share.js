@@ -3,13 +3,13 @@ import { SCENARIO_ELIGIBILITY_POLICY, SCENARIO_METHOD_VERSION } from './scenario
 const SHARE_KEYS = [
   'election', 'mode', 'party', 'region', 'seat', 'view', 'compare', 'q', 'swingParty',
   'swing', 'projection', 'scenario', 'scenarioMethod', 'scenarioEligibility',
-  'compareArea', 'compareChanges', 'compareQuery', 'compareSort', 'compareCompatible',
+  'compareArea', 'compareChanges', 'compareQuery', 'compareSort', 'compareCompatible', 'lab',
 ];
 
 export function readShareState() {
   if (typeof window === 'undefined') return {};
   const params = new URLSearchParams(window.location.search);
-  const state = Object.fromEntries(SHARE_KEYS.filter((key) => key !== 'scenario')
+  const state = Object.fromEntries(SHARE_KEYS.filter((key) => !['scenario', 'lab'].includes(key))
     .map((key) => [key, params.get(key)]).filter(([, value]) => value !== null));
   const rawScenario = params.get('scenario');
   if (rawScenario !== null) {
@@ -18,6 +18,15 @@ export function readShareState() {
       if (scenario && typeof scenario === 'object' && !Array.isArray(scenario)) state.scenario = scenario;
     } catch {
       // Ignore invalid structured state while preserving the legacy swing keys.
+    }
+  }
+  const rawLab = params.get('lab');
+  if (rawLab !== null) {
+    try {
+      const lab = JSON.parse(rawLab);
+      if (lab && typeof lab === 'object' && !Array.isArray(lab)) state.lab = lab;
+    } catch {
+      // Ignore malformed Lab pins; the visible Lab entry still opens its current default.
     }
   }
   return state;
@@ -46,6 +55,7 @@ export function writeShareState(state) {
     swing: scenarioSwing && Number(scenarioSwing) !== 0 ? scenarioSwing : null,
     projection: state.projection ? '1' : null,
     scenario: state.scenario ? JSON.stringify(state.scenario) : null,
+    lab: state.lab ? JSON.stringify(state.lab) : null,
     scenarioMethod: state.scenarioMethod ?? state.scenario?.methodVersion,
     scenarioEligibility: state.scenarioEligibility ?? state.scenario?.eligibilityPolicy,
   };
@@ -59,6 +69,26 @@ function csvCell(value) {
   let text = String(value ?? '');
   if (/^[\s]*[=+\-@]/.test(text)) text = "'" + text;
   return '"' + text.replace(/"/g, '""') + '"';
+}
+
+export function csvRowsToText(headers, rows = []) {
+  return [headers, ...rows].map((row) => row.map(csvCell).join(',')).join('\r\n');
+}
+
+export function downloadCsvText(filename, csvText) {
+  const blob = new Blob(['\uFEFF' + csvText], { type: 'text/csv;charset=utf-8' });
+  const href = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = href;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(href);
+}
+
+export function downloadCsvRows(filename, headers, rows = []) {
+  downloadCsvText(filename, csvRowsToText(headers, rows));
 }
 
 export function seatsToCsv(seats, election, simulated = false, scenario = null) {
@@ -119,13 +149,8 @@ export function seatsToCsv(seats, election, simulated = false, scenario = null) 
 }
 
 export function downloadCsv(seats, election, simulated = false, scenario = null) {
-  const blob = new Blob(['\uFEFF' + seatsToCsv(seats, election, simulated, scenario)], { type: 'text/csv;charset=utf-8' });
-  const href = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = href;
-  link.download = 'genny-tracks-' + (election?.id || 'election') + (simulated ? '-scenario' : '') + '.csv';
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  URL.revokeObjectURL(href);
+  downloadCsvText(
+    'genny-tracks-' + (election?.id || 'election') + (simulated ? '-scenario' : '') + '.csv',
+    seatsToCsv(seats, election, simulated, scenario),
+  );
 }

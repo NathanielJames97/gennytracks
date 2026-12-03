@@ -24,6 +24,9 @@
 /public/data/*
 # Authored, attributed static polling source for the app.
 !/public/data/polls.json
+# Frozen, versioned election-lab releases are intentional static assets.
+!/public/data/lab-releases/
+!/public/data/lab-releases/**
 /public/photos
 
 # Scratch downloads (ParseHub, studio-win32, browser installers) landed in data/

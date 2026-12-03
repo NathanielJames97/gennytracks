@@ -1,4 +1,6 @@
 import { render, screen, waitFor, fireEvent } from '@testing-library/react';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import App from './App';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
@@ -105,9 +107,19 @@ const MANIFEST = {
   }],
 };
 
+const LAB_RELEASE_DIR = join(process.cwd(), 'public', 'data', 'lab-releases', 'v1');
+const LAB_MANIFEST = JSON.parse(readFileSync(join(LAB_RELEASE_DIR, 'manifest.json'), 'utf8'));
+const LAB_DECLARED = JSON.parse(readFileSync(join(LAB_RELEASE_DIR, '2024.json'), 'utf8'));
+const LAB_NOTIONAL = JSON.parse(readFileSync(join(LAB_RELEASE_DIR, '2019-notional-2024.json'), 'utf8'));
+const LAB_GEOMETRY = JSON.parse(readFileSync(join(LAB_RELEASE_DIR, '2024-boundaries.geojson'), 'utf8'));
+
 function mockFetch({ seats = [SEAT] } = {}) {
   global.fetch = vi.fn((url) => {
-    const body = url.includes('manifest.json') ? MANIFEST
+    const body = url.includes('lab-releases/v1/manifest.json') ? LAB_MANIFEST
+      : url.includes('lab-releases/v1/2024.json') ? LAB_DECLARED
+        : url.includes('lab-releases/v1/2019-notional-2024.json') ? LAB_NOTIONAL
+          : url.includes('lab-releases/v1/2024-boundaries.geojson') ? LAB_GEOMETRY
+            : url.includes('manifest.json') ? MANIFEST
       : url.includes('2024-summary.json') ? SUMMARY
         : url.includes('2024.geojson') ? BOUNDARIES
           : seats;
@@ -175,6 +187,27 @@ test('opens shared analysis views in Simple when Simple was remembered', async (
   await screen.findByRole('heading', { name: 'Scenario builder' });
   expect(screen.getByRole('button', { name: 'Simple' })).toHaveAttribute('aria-pressed', 'true');
   expect(window.localStorage.getItem('gennytracks-experience')).toBe('simple');
+});
+
+test('shows Election Lab, compares the frozen 2024 results, and pins its reproducible share state', async () => {
+  mockFetch();
+  render(<App />);
+
+  const entry = await screen.findByRole('tab', { name: 'Election Lab' });
+  fireEvent.click(entry);
+  expect(await screen.findByRole('heading', { name: '2024 FPTP and a regional list counterfactual' })).toBeInTheDocument();
+  expect(screen.getByRole('table', { name: /National party seat totals/ })).toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: 'The same-boundary 2019 to 2024 bridge' })).toBeInTheDocument();
+  expect(await screen.findByRole('button', { name: 'Export Lab CSV' })).toBeEnabled();
+
+  await waitFor(() => expect(new URLSearchParams(window.location.search).get('view')).toBe('lab'));
+  const share = JSON.parse(new URLSearchParams(window.location.search).get('lab'));
+  expect(share).toMatchObject({
+    releaseId: 'gennytracks-election-lab-v1',
+    modelVersion: 'regional-dhondt-fixed-votes-v1',
+    assumptionSetId: 'regional-dhondt-fixed-votes-v1',
+    region: 'UK',
+  });
 });
 
 test('switching the map mode changes the active control', async () => {

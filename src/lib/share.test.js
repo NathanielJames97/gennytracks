@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { readShareState, seatsToCsv, writeShareState } from './share';
+import { csvRowsToText, readShareState, seatsToCsv, writeShareState } from './share';
 
 describe('scenario sharing and exports', () => {
   test('round-trips regional overview filters without changing comparison-area state', () => {
@@ -22,6 +22,19 @@ describe('scenario sharing and exports', () => {
     writeShareState({ election: '2024', view: 'scenario', scenario });
     expect(readShareState().scenario).toEqual(scenario);
     expect(window.location.pathname).toBe('/gennytracks/');
+    expect(new URLSearchParams(window.location.search).get('unrelated')).toBe('1');
+  });
+
+  test('round-trips a pinned Election Lab release, model, assumption set, and region', () => {
+    window.history.replaceState({}, '', '/gennytracks/?unrelated=1');
+    const lab = {
+      releaseId: 'gennytracks-election-lab-v1',
+      modelVersion: 'regional-dhondt-fixed-votes-v1',
+      assumptionSetId: 'regional-dhondt-fixed-votes-v1',
+      region: 'Northern Ireland',
+    };
+    writeShareState({ election: '2024', view: 'lab', lab });
+    expect(readShareState()).toMatchObject({ election: '2024', view: 'lab', lab });
     expect(new URLSearchParams(window.location.search).get('unrelated')).toBe('1');
   });
 
@@ -96,5 +109,10 @@ describe('scenario sharing and exports', () => {
     }], { id: '2024', sourceUrl: 'https://example.test' });
     expect(csv).toContain("'=HYPERLINK(");
     expect(csv).toContain('""https://example.test""');
+  });
+
+  test('CSV exports protect cells that spreadsheet software could treat as formulas', () => {
+    expect(csvRowsToText(['party'], [['=SUM(A1:A2)'], ['@command']]))
+      .toBe('"party"\r\n"\'=SUM(A1:A2)"\r\n"\'@command"');
   });
 });

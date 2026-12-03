@@ -41,6 +41,13 @@ scenario results can be exported as CSV. Comparison views also download a
 citation-ready PNG with both boundary maps, coverage counts and the complete
 filtered seat list, or area party totals when boundaries differ.
 
+The **Election Lab** adds a frozen 2024 declared-results view, a fixed-vote
+regional list D'Hondt counterfactual, and a same-boundary comparison with the
+published 2019 notional result. It is designed for teaching and newsroom
+exploration; see the [beta method and data note](docs/election-lab-beta.md),
+[50-minute seminar pack](docs/election-lab-seminar-pack.md), and
+[newsroom walkthrough](docs/election-lab-newsroom-walkthrough.md).
+
 Constituency-by-constituency comparisons are enabled when both elections use
 the same boundary set. The comparison picker labels each choice and can be
 limited to matching boundaries; cross-boundary comparisons remain available for
