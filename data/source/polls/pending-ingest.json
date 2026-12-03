@@ -1,12 +1,12 @@
 {
   "schemaVersion": 1,
   "kind": "poll-ingest-staging",
-  "updatedAt": "2026-12-02",
+  "updatedAt": "2026-12-03",
   "promotedCount": 0,
   "provider": {
     "name": "BritPolls",
     "datasetUrl": "https://britpolls.co.uk/data/voting-intention.json",
-    "providerUpdated": "2026-12-01",
+    "providerUpdated": "2026-12-02",
     "attribution": "Staged automatically from the BritPolls voting-intention dataset; see the app attribution for licence terms."
   },
   "reviewChecklist": [
@@ -1757,6 +1757,32 @@
         "datasetUrl": "https://britpolls.co.uk/data/voting-intention.json",
         "providerUpdated": "2026-12-01",
         "ingestedAt": "2026-12-02"
+      }
+    },
+    {
+      "id": "britpolls-yougov-2026-11-30",
+      "pollster": "YouGov",
+      "date": "2026-11-30",
+      "sampleSize": 2255,
+      "geography": "unverified",
+      "type": "voting-intention",
+      "shares": {
+        "Labour": 25,
+        "Conservative": 23,
+        "Reform UK": 22,
+        "Liberal Democrats": 11,
+        "Green": 10,
+        "Scottish National Party": 3,
+        "Other": 2
+      },
+      "sourceUrl": "https://britpolls.co.uk/data/voting-intention.json",
+      "sourceLevel": "provider dataset only",
+      "sourceNote": "Automatically ingested from the BritPolls voting-intention dataset. Geography, fieldwork dates, mode and an original publisher link are unverified; the row is excluded from the descriptive average until verified.",
+      "ingested": {
+        "provider": "BritPolls",
+        "datasetUrl": "https://britpolls.co.uk/data/voting-intention.json",
+        "providerUpdated": "2026-12-02",
+        "ingestedAt": "2026-12-03"
       }
     }
   ]
