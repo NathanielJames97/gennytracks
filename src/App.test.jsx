@@ -296,6 +296,7 @@ test('shows Election Lab, compares the frozen 2024 results, and pins its reprodu
   const replay = render(<App />);
   expect(await screen.findByText('Compare scenarios and preserve provenance')).toBeInTheDocument();
   expect(screen.getByRole('table', { name: /candidate-level winner margins/ })).toBeInTheDocument();
+  expect(screen.getByRole('table', { name: /GB model error against the separate held-out 2024 declared result/ })).toBeInTheDocument();
   expect(screen.getByRole('table', { name: /Named constituencies and winner shares/ })).toBeInTheDocument();
   replay.unmount();
 }, 15000);
