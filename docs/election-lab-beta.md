@@ -1,10 +1,12 @@
 # Election Lab beta candidate
 
 - **Status:** local beta candidate; no pilot invitations, public release, or payments.
-- **Entry point:** open the app's **Election Lab** tab. Shared links use `view=lab` and pin the release, model, assumptions, and selected region.
+- **Entry point:** open the app's **Election Lab** tab. Shared links use `view=lab` and pin the release, model, assumptions, and selected region; the historical replay also pins its date, source input, archive update date, scope, and method.
 - **Working copy:** `C:\Users\User\gennytracks-election-lab-beta`
 - **Base:** `origin/main` at `783f38999677df96c8ea3e5f9583ad23533b8622`
-- **Feature commit:** `3b722af` (`feat(election-lab): add frozen data and regional D'Hondt lab`).
+- **Initial release commit:** `3b722af` (`feat(election-lab): add frozen data and regional D'Hondt lab`).
+- **Historical replay base:** `997305d76e771eceacf8236c9214fd12b9921ec0`.
+- **Historical replay commit:** `5dcc5782511f19854567cf5a7f4a5a6737c0e38a` (`feat(election-lab): add dated poll replay`).
 - **Original checkout:** `D:\LeccyTrack\gennytracks` remained read-only and untouched. Its baseline HEAD was `e62ac19b5f77b5d3fe1e31ae107949c2feedaabb`.
 
 ## Frozen release
@@ -71,17 +73,16 @@ Completed commands and results in the isolated checkout:
 - Baseline `npm run build`: passed before implementation.
 - Baseline `npm run validate:data`: passed for seven elections, three boundary
   sets, 4,559 seat rows, and 1,438 boundary links.
-- Baseline `npm test`: 20 files passed, 107 passed, 1 skipped.
+- Pre-replay baseline at `997305d76e771eceacf8236c9214fd12b9921ec0`: `npm run build`, `npm run validate:data`, and `npm run validate:lab-release` passed. A standalone `npm test -- --reporter=dot --silent=true --maxWorkers=1` passed 24 files, 134 tests, with 1 skipped. The first concurrent run had two 5-second timeouts; the serial rerun passed.
 - `npm run validate:lab-release`: passed; 650 declared seats, 650 notional
   seats on the same codes, 650 matching boundaries, and 12 regional
   allocations totalling 650.
-- `npm test -- src/lib/election-lab.test.js src/lib/election-lab-export.test.js src/components/ElectionLab.test.jsx src/App.test.jsx src/lib/share.test.js`: passed, 5 files and 40 tests. This includes worked allocations, invalid and tie cases, independent and NI rules, exports, release pins, the Lab entry point, and existing app smoke paths.
-- `npm run build`: passed after implementation; the data builder reconciled
-  its 650-seat published totals and Vite emitted the client bundle.
-- Local HTTP check: `/`, the release manifest, the 2024 file, the 2019
+- This replay adds no release-data changes or dependencies. Its date-eligibility, 632-seat scoring, sourced CSV, share-pin, and empty-state tests pass in focused files. The app-level Election Lab/story/share replay test passes after adding the archived poll file to the fixture.
+- Final `npm run build`: passed after the replay changes; the data builder reconciled its 650-seat published totals and Vite emitted the client bundle. The minified client chunk is 541.41 kB (159.85 kB gzip), above Vite's existing 500 kB advisory threshold.
+- Earlier local HTTP check: `/`, the release manifest, the 2024 file, the 2019
   notional file, and the GeoJSON each returned HTTP 200. Parsed counts were
   650, 650, and 650 seats/features.
-- `git diff --check`: passed.
+- `git diff --check`: passed before this checkpoint.
 
 The app provides table alternatives for the Lab's map context, keyboard-focus
 styles, and narrow-screen table scrolling. A fresh interactive browser replay,
@@ -121,11 +122,11 @@ preflight; no one has been contacted.
   share state, attributed CSV/PNG layouts, and CSV formula protection.
 - `src/lib/election-lab-sensitivity.mjs` and tests: A/B regional swing using
   the existing declared-slate method and valid-vote-weighted calibration.
-- `src/components/ElectionLab.jsx` and `.css`, component/App/export tests:
-  guided class and newsroom paths, the named six-seat Hull case, sortable
-  sensitivity table, scenario pins, and sourced CSV rows.
+- `src/components/ElectionLab.jsx`, component/App/export tests, `src/lib/polling.js`, and `src/lib/backtest.js`: in-app date cutoff, poll provenance and archive pins, no-change baseline, GB-only scoring, replay CSV, and cutoff/coverage handling.
 - `src/App.jsx` and `src/App.test.jsx`: visible simple/advanced entry point,
   lazy release loading, and Lab exports.
+- `docs/election-lab-newsroom-walkthrough.md`: dated-poll cutoff steps, scope,
+  and source timestamp caveat for newsroom use.
 - `README.md` and the seminar, newsroom, pilot, and status documents in `docs/`.
 
 ## Guided journeys and swing sensitivity checkpoint (2026-12-03)
@@ -134,7 +135,7 @@ The Lab now opens with two entry points that use the frozen v1 results and the
 same analysis engine: **Teach a class** and **Build a story**. The class path
 turns the 50-minute seminar into six timed in-app tasks, including a five-seat
 D’Hondt hand exercise whose answer uses the existing allocator. The newsroom
-path turns the copy-desk walkthrough into five in-app steps and a table-first
+path turns the copy-desk walkthrough into six in-app steps and a table-first
 Hull and East Yorkshire case
 with these six seats named explicitly: Kingston upon Hull East; Kingston upon
 Hull North and Cottingham; Kingston upon Hull West and Haltemprice; Beverley
@@ -180,11 +181,49 @@ Verification for this checkpoint:
   remain unchanged. This source checkpoint is recorded in a local feature
   commit; it is not deployed or pushed.
 
+## Historical poll replay checkpoint (2026-12-03)
+
+The Lab adds a date-level **historical poll replay**, labelled as a research
+exercise rather than a forecast. It uses only the frozen
+`2019-notional-2024` baseline on 2024 boundaries, the archived
+`ipsos-2024-final` Great Britain voting-intention poll, and the separately
+held-out declared 2024 result for scoring. The two run rows are the unchanged
+2019-notional vote-share baseline and the existing uniform local
+percentage-point poll-to-seat method. Seat and local-party-share errors are
+scored for GB's 632 matched constituencies only; Northern Ireland's 18 seats
+are excluded.
+
+The poll record's fieldwork dates are 1–3 July 2024. The [Ipsos source page](https://www.ipsos.com/en-uk/labour-holds-18-point-lead-over-conservatives-final-ipsos-election-poll)
+is dated 4 July 2024 and reports those fieldwork dates, but it provides no
+publication time or archived first-public timestamp. Thus 4 July is a
+source-page date cutoff only; it does not prove the poll was public before
+polling closed or before election-night results began to appear. The app
+excludes it at a 3 July cutoff even though interviews had ended, and admits it
+at a 4 July date cutoff. It makes no intraday or forecast claim.
+
+The UI shows eligible poll shares only for an admitted input, states when
+there is no eligible data or coverage, and never zero-fills a missing input.
+The source's 101% rounded total and combined SNP/Plaid Cymru category are
+disclosed; the existing poll mapper normalises the shares and splits the
+combined category using baseline shares. The share pin records the cutoff,
+GB scope, exact poll input snapshot, poll archive update date, allocation
+method, replay version, and frozen release/model/assumption identifiers.
+The sourced CSV carries poll and archive attribution/license fields, source
+URL, fieldwork/publication dates, both run scores, and party seat errors.
+
+Replay verification: the cutoff and no-data cases pass in polling/component
+tests; the frozen release yields 632 matched GB seats for both runs; the App
+journey enters the replay from **Build a story**, continues to sensitivity,
+and preserves the replay pins in the serialized share state. The final Vite
+build passes. No data release, dependency, production deployment, public
+hosting, original checkout, or GitHub repository was changed. A fresh browser
+replay, lecturer review, newsroom review, and phone-size manual check remain
+unverified.
+
 ## Next action
 
 Continue locally with `npm start -- --host 127.0.0.1` from this checkout for
 lecturer and newsroom review; then test the two journeys and a copied link in
-a fresh phone-sized browser. Before inviting anyone or publishing a preview,
-configure and verify an Access-protected beta hostname, then test anonymous
-denial and unchanged production. Human lecturer and newsroom review remains
-separate from this code candidate.
+a fresh phone-sized browser. No preview hosting or deployment is part of this
+checkpoint. Human lecturer and newsroom review remains separate from this
+code candidate.

@@ -21,6 +21,17 @@ regional D'Hondt column is not an observed election result.
 6. Choose **Export Lab CSV** for the numeric rows or **Export Lab PNG** for a
    citation-ready snapshot. Keep the exported metadata columns and source lines
    with the figures when republishing.
+7. Open **Historical poll replay**. Set the cutoff to 3 July: the Ipsos
+   interviews had ended, but its source page is dated 4 July, so the poll is
+   excluded. At a 4 July date cutoff, compare the poll-mapped GB run with the
+   unchanged 2019-notional baseline; 2024 declared results are held out for
+   scoring and are not poll inputs. Keep the scope to 632 GB seats.
+8. Retain the source-published date and fieldwork end date with the replay.
+   Ipsos does not give a time-of-day or first-public archive timestamp; this is
+   a date-level retrospective exercise, not evidence that the poll was public
+   before polls closed and not a forecast. Use **Download sourced replay CSV**
+   to preserve method, archive version, release pins, attribution, and party
+   seat errors.
 
 ## Copy desk checklist
 
@@ -35,6 +46,9 @@ regional D'Hondt column is not an observed election result.
 - Retain release `gennytracks-election-lab-v1`, model
   `regional-dhondt-fixed-votes-v1`, artifact SHA-256 values, and source
   attribution from the CSV/PNG.
+- Keep the Ipsos replay labelled as GB only and as retrospective. The page date
+  is 4 July 2024, the interviews ran 1-3 July, and no publication time is
+  recorded. Do not imply an intraday cutoff or ex-ante forecast.
 
 ## Sources and scope
 
@@ -43,5 +57,6 @@ hashes, release artifact hashes, vote coverage, caveats, and reuse notes. The
 2024 declared results are from the House of Commons Library CBP-10009 under the
 Open Parliament Licence v3.0. The 2019 notional snapshot is from UK Parliament
 Election Results under the same license. Boundary geometry is from Automatic
-Knowledge under CC BY 4.0. The Lab does not include live polling inputs,
-scenario swing controls, or updated results.
+Knowledge under CC BY 4.0. The historical replay uses one archived Ipsos GB
+voting-intention poll (not an MRP) from the dated poll archive; it does not
+fetch live polling data or update election results.
