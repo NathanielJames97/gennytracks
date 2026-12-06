@@ -27,6 +27,24 @@ test('filter controls pass their changes to the shared comparison state', () => 
   fireEvent.click(screen.getByLabelText('Winner changes only'));
   expect(props.onFilters).toHaveBeenCalledWith({ ...DEFAULT_COMPARISON_FILTERS, changesOnly: false });
 });
+test('builds a selectable two-place story from the same-boundary comparison', () => {
+  const onSelectedPlaceIdsChange = vi.fn();
+  const view = render(<ComparePanel {...props} selectedPlaceIds={[]} onSelectedPlaceIdsChange={onSelectedPlaceIdsChange} />);
+  fireEvent.change(screen.getByLabelText('Find a constituency'), { target: { value: 'Seat 30' } });
+  fireEvent.click(screen.getByRole('button', { name: /Add/ }));
+  expect(onSelectedPlaceIdsChange).toHaveBeenCalledWith(['30']);
+  view.rerender(<ComparePanel {...props} selectedPlaceIds={['30']} onSelectedPlaceIdsChange={onSelectedPlaceIdsChange} />);
+  expect(screen.getAllByRole('status').some((element) => element.textContent.includes('1 of 5 places selected'))).toBe(true);
+  expect(screen.getByRole('button', { name: 'Download sourced story pack' })).toBeDisabled();
+
+  onSelectedPlaceIdsChange.mockClear();
+  fireEvent.change(screen.getByLabelText('Find a constituency'), { target: { value: 'Seat 29' } });
+  fireEvent.click(screen.getByRole('button', { name: /Add/ }));
+  expect(onSelectedPlaceIdsChange).toHaveBeenCalledWith(['30', '29']);
+  view.rerender(<ComparePanel {...props} selectedPlaceIds={['30', '29']} onSelectedPlaceIdsChange={onSelectedPlaceIdsChange} />);
+  expect(screen.getByRole('button', { name: 'Download sourced story pack' })).toBeEnabled();
+  expect(screen.getByRole('table', { name: /Selected story places/ })).toBeInTheDocument();
+});
 test('exports the complete filtered pair set and both boundary citation inputs as PNG', async () => {
   const boundaries = { type: 'FeatureCollection', features: [] };
   const boundarySets = [{ id: 'same', label: 'Shared boundaries', sourceId: 'geometry' }];

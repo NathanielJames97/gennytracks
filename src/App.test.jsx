@@ -129,6 +129,21 @@ function mockFetch({ seats = [SEAT] } = {}) {
   });
 }
 
+function mockPublicDataFiles() {
+  global.fetch = vi.fn((url) => {
+    const value = String(url);
+    const marker = value.indexOf('/data/');
+    const relative = marker >= 0 ? decodeURIComponent(value.slice(marker + 6)) : '';
+    try {
+      const body = relative === 'polls.json' ? POLL_ARCHIVE
+        : JSON.parse(readFileSync(join(process.cwd(), 'public', 'data', relative), 'utf8'));
+      return Promise.resolve({ ok: true, json: () => Promise.resolve(body) });
+    } catch {
+      return Promise.resolve({ ok: false, status: 404, statusText: 'Not Found' });
+    }
+  });
+}
+
 beforeEach(() => {
   window.history.replaceState({}, '', '/');
   window.localStorage.setItem('gennytracks-experience', 'advanced');
@@ -337,6 +352,32 @@ test('switching the map mode changes the active control', async () => {
   fireEvent.click(turnout);
   expect(turnout).toHaveAttribute('aria-pressed', 'true');
   expect(screen.getByRole('button', { name: 'Winner' })).toHaveAttribute('aria-pressed', 'false');
+});
+
+test('drills a Lab scenario seat into Compare, pins two places, and reopens that comparison', async () => {
+  mockPublicDataFiles();
+  const firstRender = render(<App />);
+  fireEvent.click(await screen.findByRole('tab', { name: 'Election Lab' }));
+  const compareButtons = await screen.findAllByRole('button', { name: 'Compare this constituency' });
+  fireEvent.click(compareButtons[0]);
+
+  await screen.findByRole('heading', { name: 'Build a sourced story' });
+  const search = screen.getByLabelText('Find a constituency');
+  await waitFor(() => expect(new URLSearchParams(window.location.search).get('compareSeats')).toBeTruthy());
+  const firstPlace = new URLSearchParams(window.location.search).get('compareSeats').split(',')[0];
+  fireEvent.change(search, { target: { value: 'a' } });
+  fireEvent.click((await screen.findAllByRole('button', { name: /Add/ }))[0]);
+  await waitFor(() => expect(new URLSearchParams(window.location.search).get('compareSeats')?.split(',')).toHaveLength(2));
+
+  const replay = `${window.location.pathname}${window.location.search}`;
+  expect(new URLSearchParams(window.location.search).get('compareSeats')).toContain(firstPlace);
+  firstRender.unmount();
+  window.history.replaceState({}, '', replay);
+  mockPublicDataFiles();
+  render(<App />);
+  await screen.findByRole('heading', { name: 'Build a sourced story' });
+  await waitFor(() => expect(screen.getAllByRole('status').some((element) => element.textContent.includes('2 of 5 places selected'))).toBe(true));
+  expect(screen.getByRole('button', { name: 'Download sourced story pack' })).toBeEnabled();
 });
 
 test('clicking a seat bar filters the map and shows a banner', async () => {

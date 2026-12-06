@@ -1,14 +1,25 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { num, pct, pp } from '../lib/analysis';
 import { COMPARISON_SORTS, comparisonAreas, downloadComparisonCsv } from '../lib/comparison';
 import { downloadComparisonPng } from '../lib/comparison-png';
+import { addResearchPlace, downloadNewsroomPack, removeResearchPlace, selectResearchPairs, makeNewsroomPack } from '../lib/research-workspace';
 
 export default function ComparePanel({ election, seats, comparison, comparisonSeats, model, pairs,
-  filters, onFilters, onSelectSeat, error, boundaries, comparisonBoundaries, boundarySets = [], sources = [] }) {
+  filters, onFilters, onSelectSeat, error, boundaries, comparisonBoundaries, boundarySets = [], sources = [],
+  selectedPlaceIds = [], onSelectedPlaceIdsChange = () => {}, polls = [], pollingData = null, manifest = null }) {
   const [showAllParties, setShowAllParties] = useState(false);
   const [page, setPage] = useState(0);
+  const [placeSearch, setPlaceSearch] = useState('');
+  const [storyQuestion, setStoryQuestion] = useState('');
+  const [storyCaption, setStoryCaption] = useState('');
+  const [storyAltText, setStoryAltText] = useState('');
   const [exportingPng, setExportingPng] = useState(false);
   const [pngExportStatus, setPngExportStatus] = useState('');
+  const selectedPairs = useMemo(() => selectResearchPairs(model?.pairs || [], selectedPlaceIds), [model?.pairs, selectedPlaceIds]);
+  const placeMatches = useMemo(() => placeSearch.trim() ? (model?.pairs || []).filter((pair) => !selectedPlaceIds.includes(pair.current.id)
+    && [pair.current.name, pair.current.gss, pair.current.areaCode, pair.current.id]
+      .some((value) => String(value || '').toLowerCase().includes(placeSearch.trim().toLowerCase())))
+    .slice(0, 8) : [], [model?.pairs, placeSearch, selectedPlaceIds]);
   useEffect(() => setPage(0), [filters, election?.id, comparison?.id]);
   if (!comparison) return <p className="hint">Choose a comparison election above.</p>;
   if (error) return <p role="alert" className="boundary-warning">Comparison data could not be loaded. Choose another election or reload to retry.</p>;
@@ -18,6 +29,11 @@ export default function ComparePanel({ election, seats, comparison, comparisonSe
   const mainParties = model.parties.filter((row) => row.selected || row.previous || Math.max(row.selectedShare || 0, row.previousShare || 0) >= .002);
   const displayedParties = showAllParties ? model.parties : mainParties;
   const update = (patch) => onFilters({ ...filters, ...patch });
+  const newsroomPack = () => makeNewsroomPack({
+    question: storyQuestion, caption: storyCaption, altText: storyAltText, pairs: selectedPairs,
+    election, comparison, polls, pollingProvider: pollingData?.provider, pollingUpdatedAt: pollingData?.updatedAt, sourceCatalog: sources, manifest,
+    replayUrl: typeof window === 'undefined' ? '' : window.location.href,
+  });
   const exportPng = async () => {
     setExportingPng(true);
     setPngExportStatus('Preparing comparison PNG…');
@@ -43,6 +59,49 @@ export default function ComparePanel({ election, seats, comparison, comparisonSe
         </select>
       </label>
       {!model.sameBoundaries && <p className="boundary-warning">These elections use different constituency boundaries. Area totals can be compared, but no seat-by-seat changes are inferred.</p>}
+      {model.sameBoundaries && <section className="research-story-builder" aria-labelledby="research-story-title">
+        <p className="comparison-eyebrow">Research workspace</p>
+        <h3 id="research-story-title">Build a sourced story</h3>
+        <p className="note">Choose 2–5 matched constituencies. Add a reporting question and caption, then download one Markdown pack with the exact replay link, boundary and source notes, comparison table, and dated national polling context where linked. Draft text stays in this page until you download it.</p>
+        <label className="search research-place-search"><span>Find a constituency</span><input type="search" value={placeSearch} onChange={(event) => setPlaceSearch(event.target.value)} placeholder="Search name or area code" /></label>
+        {placeMatches.length > 0 && <ul className="research-place-matches" aria-label="Matching constituencies to add">
+          {placeMatches.map((pair) => <li key={pair.current.id}><button type="button" onClick={() => {
+            onSelectedPlaceIdsChange(addResearchPlace(selectedPlaceIds, pair.current.id));
+            setPlaceSearch('');
+          }}><span>{pair.current.name}</span><small>{pair.current.region || pair.current.country || ''} · {pair.current.gss || pair.current.id}</small><strong>Add</strong></button></li>)}
+        </ul>}
+        {placeSearch.trim() && placeMatches.length === 0 && <p className="hint" role="status">No unselected matched constituencies found. These place-level comparisons require identical boundary sets.</p>}
+        <p className="count" role="status">{selectedPairs.length} of 5 places selected{selectedPairs.length < 2 ? ' · choose at least 2 to export a comparison story' : ''}</p>
+        {selectedPairs.length > 0 && <div className="compare-table-wrap research-selection-table-wrap">
+          <table className="compare-table research-selection-table"><caption>Selected story places: winners, reported margins and turnout</caption>
+            <thead><tr><th scope="col">Constituency</th><th scope="col">Baseline winner</th><th scope="col">Selected winner</th><th scope="col">Winner changed</th><th scope="col">Margins, baseline → selected</th><th scope="col">Action</th></tr></thead>
+            <tbody>{selectedPairs.map(({ current, previous, changed }) => <tr key={current.id}>
+              <th scope="row"><button type="button" className="link" onClick={() => onSelectSeat(current)}>{current.name}</button><small>{current.gss || current.areaCode || current.id}</small></th>
+              <td>{previous.partyGroup || 'Not reported'}</td><td>{current.partyGroup || 'Not reported'}</td>
+              <td>{changed ? 'Yes' : 'No'}</td><td>{Number.isFinite(previous.majority) ? num(previous.majority) : 'Not reported'} → {Number.isFinite(current.majority) ? num(current.majority) : 'Not reported'}</td>
+              <td><button type="button" className="link" onClick={() => onSelectedPlaceIdsChange(removeResearchPlace(selectedPlaceIds, current.id))}>Remove {current.name}</button></td>
+            </tr>)}</tbody>
+          </table>
+        </div>}
+        <div className="research-story-fields">
+          <label>Reporting question<textarea rows="2" value={storyQuestion} onChange={(event) => setStoryQuestion(event.target.value)} placeholder="What changed between these results, and where?" /></label>
+          <label>Chart caption<textarea rows="2" value={storyCaption} onChange={(event) => setStoryCaption(event.target.value)} placeholder="Summarise what the comparison shows." /></label>
+          <label>Chart alternative text<textarea rows="2" value={storyAltText} onChange={(event) => setStoryAltText(event.target.value)} placeholder="Describe the main pattern for someone who cannot see the chart." /></label>
+        </div>
+        <div className="research-story-actions">
+          <button type="button" className="primary-action" disabled={selectedPairs.length < 2} onClick={() => downloadNewsroomPack(newsroomPack())}>Download sourced story pack</button>
+          <button type="button" className="secondary-action" disabled={selectedPairs.length < 2} onClick={() => downloadComparisonCsv(model, selectedPairs, election, comparison, { ...filters, changesOnly: false, query: 'selected story places' })}>Download selected places CSV</button>
+        </div>
+        <p className="note">CSV and PNG comparison exports remain available below. The optional polling references are national voting-intention observations; they are not local estimates. No server-side private draft or read-only share is configured in this public workspace.</p>
+        {pollingData?.provider && <details className="comparison-sources research-polling-method">
+          <summary>Polling archive source, freshness and method</summary>
+          <p><strong>{pollingData.provider.name}</strong>; archive updated {pollingData.updatedAt || 'date not reported'}. {pollingData.provider.coverage}</p>
+          <p>{pollingData.provider.averagePolicy}</p>
+          <p>{pollingData.provider.license ? `Licence: ${pollingData.provider.license}. ` : ''}{pollingData.provider.attribution || ''}</p>
+          <p>{pollingData.provider.sourceUrl && <a href={pollingData.provider.sourceUrl} target="_blank" rel="noreferrer">Provider and source notes</a>}{pollingData.provider.datasetUrl && <> · <a href={pollingData.provider.datasetUrl} target="_blank" rel="noreferrer">Dataset</a></>}</p>
+          <p>National poll results are context only. Great Britain and UK coverage are kept distinct, and fieldwork dates do not replace first-publication dates.</p>
+        </details>}
+      </section>}
       {[election, comparison].filter((item) => item.caveat).map((item) => <p className="note" key={item.id}><strong>{item.label}:</strong> {item.caveat}</p>)}
       <div className="compare-metrics">
         <div><strong>{num(model.current.length)}</strong><span>selected seats · {filters.area || 'UK'}</span></div>

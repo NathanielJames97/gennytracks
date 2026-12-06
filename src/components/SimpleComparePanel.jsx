@@ -39,7 +39,7 @@ export default function SimpleComparePanel({ election, comparison, model, compar
         ))}
       </div>
 
-      <button type="button" className="simple-primary-action" onClick={onOpenDetails}>Show detailed comparison</button>
+      <button type="button" className="simple-primary-action" onClick={onOpenDetails}>Compare places and build a sourced story</button>
       <details className="simple-details">
         <summary>Sources and result notes</summary>
         <div>

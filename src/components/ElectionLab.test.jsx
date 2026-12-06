@@ -99,16 +99,16 @@ test('keyboard navigation reaches the region selector and exposes the NI allocat
   const onStateChange = vi.fn();
   const { rerender } = render(<ElectionLab data={data} status="ready" state={currentState} onStateChange={onStateChange} />);
 
-  userEvent.tab();
+  await userEvent.tab();
   expect(document.activeElement).toBe(screen.getByRole('button', { name: /Load Yorkshire focus/ }));
-  userEvent.tab();
+  await userEvent.tab();
   expect(document.activeElement).toBe(screen.getByRole('button', { name: /Load Scotland focus/ }));
-  userEvent.tab();
+  await userEvent.tab();
   expect(document.activeElement).toBe(screen.getByRole('slider', { name: 'Run A national Labour swing' }));
-  for (let index = 0; index < 10 && !document.activeElement.textContent?.includes('Teach a class'); index += 1) userEvent.tab();
+  for (let index = 0; index < 20 && !document.activeElement.textContent?.includes('Teach a class'); index += 1) await userEvent.tab();
   expect(document.activeElement).toHaveTextContent('Teach a class');
   const selector = screen.getByRole('combobox', { name: 'Inspect region' });
-  for (let index = 0; index < 40 && document.activeElement !== selector; index += 1) userEvent.tab();
+  for (let index = 0; index < 60 && document.activeElement !== selector; index += 1) await userEvent.tab();
   expect(document.activeElement).toBe(selector);
   fireEvent.change(selector, { target: { value: 'Northern Ireland' } });
   expect(onStateChange).toHaveBeenCalledWith({ ...currentState, region: 'Northern Ireland' });
@@ -147,9 +147,9 @@ test('phone studio uses the real release data and pins changed swing outcomes', 
   expect(screen.getByRole('status', { name: 'Current scenario result' })).toHaveTextContent('Run A changes 46 of 632 seat winners; Run B changes 46. The runs choose different winners in 8 seats.');
   const firstSeatRows = screen.getByRole('list', { name: 'First constituency changes from the selected scenario' });
   expect(within(firstSeatRows).getAllByRole('listitem').slice(0, 3).map((row) => row.textContent)).toEqual([
-    'Bexhill and Battle2024ConservativeRun ALabourRun BConservative',
-    'Bridlington and The Wolds2024ConservativeRun AConservativeRun BLabour',
-    'Brigg and Immingham2024ConservativeRun AConservativeRun BLabour',
+    'Bexhill and Battle2024ConservativeRun ALabourRun BConservativeCompare this constituency',
+    'Bridlington and The Wolds2024ConservativeRun AConservativeRun BLabourCompare this constituency',
+    'Brigg and Immingham2024ConservativeRun AConservativeRun BLabourCompare this constituency',
   ]);
 
   fireEvent.change(screen.getByRole('slider', { name: 'Run A national Labour swing' }), { target: { value: '6' } });

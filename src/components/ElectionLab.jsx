@@ -313,6 +313,7 @@ export default function ElectionLab({
   pollsError,
   state = EMPTY_STATE,
   onStateChange = NOOP,
+  onAddToCompare = NOOP,
 }) {
   const integrityError = useMemo(() => checkedData(data), [data]);
   const model = useMemo(() => {
@@ -570,6 +571,7 @@ export default function ElectionLab({
                       <span><small>Run A</small>{row.a.winner}</span>
                       <span><small>Run B</small>{row.b.winner}</span>
                     </div>
+                    <button type="button" className="lab-secondary-action" onClick={() => onAddToCompare(row.id)}>Compare this constituency</button>
                   </li>
                 ))}
               </ol>
@@ -630,9 +632,9 @@ export default function ElectionLab({
             <div className="lab-table-wrap">
               <table className="lab-table lab-hull-table">
                 <caption>Named constituencies and winner shares in the notional 2019 and declared 2024 snapshots</caption>
-                <thead><tr><th scope="col">Constituency</th><th scope="col">2019 notional winner</th><th scope="col" className="num">2019 share</th><th scope="col">2024 declared winner</th><th scope="col" className="num">2024 share</th><th scope="col">Winner changed?</th></tr></thead>
+                <thead><tr><th scope="col">Constituency</th><th scope="col">2019 notional winner</th><th scope="col" className="num">2019 share</th><th scope="col">2024 declared winner</th><th scope="col" className="num">2024 share</th><th scope="col">Winner changed?</th><th scope="col">Story</th></tr></thead>
                 <tbody>{caseRows.map(({ id, name, prior, current }) => (
-                  <tr key={id}><th scope="row">{name}</th><td>{prior.partyGroup}</td><td className="num">{percent(prior.winnerShare)}</td><td>{current.partyGroup}</td><td className="num">{percent(current.winnerShare)}</td><td>{prior.partyGroup === current.partyGroup ? 'No' : 'Yes'}</td></tr>
+                  <tr key={id}><th scope="row">{name}</th><td>{prior.partyGroup}</td><td className="num">{percent(prior.winnerShare)}</td><td>{current.partyGroup}</td><td className="num">{percent(current.winnerShare)}</td><td>{prior.partyGroup === current.partyGroup ? 'No' : 'Yes'}</td><td><button type="button" className="lab-secondary-action" onClick={() => onAddToCompare(id)}>Add {name} to Compare</button></td></tr>
                 ))}</tbody>
               </table>
             </div>

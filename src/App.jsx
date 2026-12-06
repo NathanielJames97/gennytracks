@@ -27,6 +27,7 @@ import { ELECTION_LAB_SENSITIVITY_VERSION } from './lib/election-lab-sensitivity
 import { downloadElectionLabCsv, downloadElectionLabPng } from './lib/election-lab-export.mjs';
 import { buildComparison, filterComparisonPairs, DEFAULT_COMPARISON_FILTERS, COMPARISON_SORTS, comparisonAreas, downloadComparisonCsv } from './lib/comparison';
 import { filterComparisonChoices, resolveComparisonChoice } from './lib/comparison-compatibility';
+import { addResearchPlace } from './lib/research-workspace';
 import './App.css';
 
 const SIMPLE_MODE_KEY = 'gennytracks-experience';
@@ -236,6 +237,7 @@ export default function App() {
   const labFiles = useDataFiles(labFileRequests);
   const [comparisonDetailsOpen, setComparisonDetailsOpen] = useState(false);
   const [compareId, setCompareId] = useState(routeState.compare || '2019-notional-2024');
+  const [compareSelectedIds, setCompareSelectedIds] = useState(() => routeState.compareSeats || []);
   const [compatibleComparisonsOnly, setCompatibleComparisonsOnly] = useState(routeState.compareCompatible === '1');
   const [comparisonFilters, setComparisonFilters] = useState({
     ...DEFAULT_COMPARISON_FILTERS, area: routeState.compareArea || '',
@@ -288,7 +290,7 @@ export default function App() {
   }, [scenarioBaseSeats]);
   const scenarioGeography = scenario.geography || 'GB';
   const scenarioBaseline = scenarioBaselineSet.byGeography[scenarioGeography] || scenarioBaselineSet.byGeography.GB;
-  const pollsFile = useDataFile(['polling', 'backtest', 'lab'].includes(tab) ? 'polls.json' : null);
+  const pollsFile = useDataFile(['polling', 'backtest', 'lab', 'compare'].includes(tab) ? 'polls.json' : null);
   const backtestIds = ['2010', '2015', '2017', '2019', '2019-notional-2024', '2024'];
   const backtestRequests = tab === 'backtest' ? backtestIds.map((id) => {
     const item = manifest?.elections?.find((row) => row.id === id);
@@ -467,6 +469,7 @@ export default function App() {
       election: electionId || requestedElectionId, mode, party: partyFilter, seat: selectedId,
       region: regionFilter,
       view: tab, compare: tab === 'compare' ? compareId : null, query,
+      compareSeats: tab === 'compare' ? compareSelectedIds : null,
       compareCompatible: compatibleComparisonsOnly,
       swingParty: tab === 'scenario' || projection ? scenario.party : null,
       swing: tab === 'scenario' || projection ? scenario.swing : null,
@@ -474,7 +477,7 @@ export default function App() {
       lab: tab === 'lab' ? labState : null,
       projection: projectionAvailable, comparisonFilters: tab === 'compare' ? comparisonFilters : null,
     });
-  }, [electionId, requestedElectionId, mode, partyFilter, regionFilter, selectedId, tab, compareId, query, scenario, projectionAvailable, comparisonFilters, compatibleComparisonsOnly, labState]);
+  }, [electionId, requestedElectionId, mode, partyFilter, regionFilter, selectedId, tab, compareId, query, scenario, projectionAvailable, comparisonFilters, compatibleComparisonsOnly, compareSelectedIds, labState]);
 
   /**
    * The map's metric lives on the boundary feature properties, while the seat
@@ -678,6 +681,14 @@ export default function App() {
     pollsError={pollsFile.error}
     state={labState}
     onStateChange={setLabState}
+    onAddToCompare={(id) => {
+      setRequestedElectionId('2024');
+      setCompareId('2019-notional-2024');
+      setComparisonFilters(DEFAULT_COMPARISON_FILTERS);
+      setCompareSelectedIds((current) => addResearchPlace(current, id));
+      setComparisonDetailsOpen(true);
+      setTab('compare');
+    }}
   />;
   const labExportData = {
     manifest: labFiles.data.manifest,
@@ -954,6 +965,7 @@ export default function App() {
                     filters={comparisonFilters} onFilters={setComparisonFilters}
                     boundaries={boundaries} comparisonBoundaries={comparisonBoundaries}
                     boundarySets={manifest?.boundarySets || []} sources={manifest?.sources || []}
+                    selectedPlaceIds={compareSelectedIds} onSelectedPlaceIdsChange={setCompareSelectedIds} polls={pollsFile.data?.polls || []} pollingData={pollsFile.data} manifest={manifest}
                     error={comparisonError}
                     onSelectSeat={(seat, selectedElectionId = electionId) => {
                       setRequestedElectionId(selectedElectionId);
@@ -977,6 +989,7 @@ export default function App() {
                   filters={comparisonFilters} onFilters={setComparisonFilters}
                   boundaries={boundaries} comparisonBoundaries={comparisonBoundaries}
                   boundarySets={manifest?.boundarySets || []} sources={manifest?.sources || []}
+                  selectedPlaceIds={compareSelectedIds} onSelectedPlaceIdsChange={setCompareSelectedIds} polls={pollsFile.data?.polls || []} pollingData={pollsFile.data} manifest={manifest}
                   error={comparisonError}
                   onSelectSeat={(seat, selectedElectionId = electionId) => {
                     setRequestedElectionId(selectedElectionId);

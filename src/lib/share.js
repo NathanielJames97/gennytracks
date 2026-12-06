@@ -3,7 +3,7 @@ import { SCENARIO_ELIGIBILITY_POLICY, SCENARIO_METHOD_VERSION } from './scenario
 const SHARE_KEYS = [
   'election', 'mode', 'party', 'region', 'seat', 'view', 'compare', 'q', 'swingParty',
   'swing', 'projection', 'scenario', 'scenarioMethod', 'scenarioEligibility',
-  'compareArea', 'compareChanges', 'compareQuery', 'compareSort', 'compareCompatible', 'lab',
+  'compareArea', 'compareChanges', 'compareQuery', 'compareSort', 'compareCompatible', 'compareSeats', 'lab',
 ];
 
 export function readShareState() {
@@ -29,6 +29,10 @@ export function readShareState() {
       // Ignore malformed Lab pins; the visible Lab entry still opens its current default.
     }
   }
+  const rawCompareSeats = params.get('compareSeats');
+  if (rawCompareSeats !== null) {
+    state.compareSeats = [...new Set(rawCompareSeats.split(',').map((id) => id.trim()).filter(Boolean))].slice(0, 5);
+  }
   return state;
 }
 
@@ -43,6 +47,8 @@ export function writeShareState(state) {
     compareQuery: state.comparisonFilters?.query,
     compareSort: state.comparisonFilters?.sort === 'name' ? null : state.comparisonFilters?.sort,
     compareCompatible: state.compareCompatible ? '1' : null,
+    compareSeats: state.view === 'compare' && state.compareSeats?.length
+      ? [...new Set(state.compareSeats)].slice(0, 5).join(',') : null,
     election: state.election,
     mode: state.mode === 'winner' ? null : state.mode,
     party: state.party,

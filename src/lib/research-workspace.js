@@ -1,0 +1,124 @@
+const text = (value) => value === null || value === undefined || value === '' ? 'Not reported' : String(value);
+const margin = (seat) => Number.isFinite(seat?.majority) ? `${Math.round(seat.majority).toLocaleString('en-GB')} votes` : 'Not reported';
+const turnout = (seat) => Number.isFinite(seat?.turnout) ? `${(seat.turnout * 100).toFixed(1)}%` : 'Not reported';
+const share = (seat) => Number.isFinite(seat?.winnerShare) ? `${(seat.winnerShare * 100).toFixed(2)}%` : 'Not reported';
+const winnerCandidate = (seat) => seat?.candidates?.find((candidate) => candidate.partyGroup === seat.partyGroup || candidate.party === seat.partyGroup)?.name || 'Not identified in source';
+const partyVotes = (seat) => Number.isFinite(seat?.winnerVotes) ? Math.round(seat.winnerVotes).toLocaleString('en-GB') : 'Not reported';
+const validVotes = (seat) => Number.isFinite(seat?.validVotes) ? Math.round(seat.validVotes).toLocaleString('en-GB') : 'Not reported';
+
+export function selectResearchPairs(pairs = [], selectedIds = []) {
+  const selected = new Set(selectedIds);
+  return pairs.filter((pair) => selected.has(pair.current.id));
+}
+
+export function addResearchPlace(selectedIds = [], id, limit = 5) {
+  if (id === null || id === undefined || selectedIds.includes(id) || selectedIds.length >= limit) return selectedIds;
+  return [...selectedIds, id];
+}
+
+export function removeResearchPlace(selectedIds = [], id) {
+  return selectedIds.filter((value) => value !== id);
+}
+
+export function makeNewsroomPack({ question = '', caption = '', altText = '', pairs = [], election, comparison, polls = [], pollingProvider = null, pollingUpdatedAt = null, sourceCatalog = [], manifest = null, replayUrl = '' }) {
+  const sources = [election, comparison].filter(Boolean).map((item) => ({
+    ...(() => {
+      const source = sourceCatalog.find((row) => row.id === item.sourceId) || {};
+      return {
+        sourceName: item.sourceName || source.name || null,
+        url: item.sourceUrl || source.url || null,
+        license: item.license || item.sourceLicense || source.license || source.licence || null,
+        attribution: source.attribution || null,
+      };
+    })(),
+    label: item.label,
+    resultType: item.isNotional ? 'published notional estimate' : 'declared result',
+    boundaries: item.boundaryLabel || item.boundarySetId || 'Boundary version not reported',
+    caveat: item.caveat || null,
+  }));
+  const selectedPolls = (polls || []).filter((poll) => poll.backtest?.targetElectionId === election?.id
+    && ['GB', 'UK'].includes(poll.geography) && poll.type === 'voting-intention')
+    .sort((a, b) => String(b.publishedDate || '').localeCompare(String(a.publishedDate || '')))
+    .slice(0, 3).map((poll) => ({
+      pollster: poll.pollster,
+      label: poll.label,
+      fieldwork: poll.fieldworkStart && poll.fieldworkEnd
+        ? `${poll.fieldworkStart} to ${poll.fieldworkEnd}` : text(poll.date),
+      published: text(poll.publishedDate),
+      geography: poll.geography,
+      type: poll.type,
+      isMrp: Boolean(poll.isMrp || poll.method === 'MRP' || poll.type === 'mrp'),
+      url: poll.sourceUrl || poll.tablesUrl || null,
+    }));
+  return {
+    title: `${election?.label || 'Election'} compared with ${comparison?.label || 'baseline'}`,
+    question: question.trim(),
+    caption: caption.trim(),
+    altText: altText.trim(),
+    method: 'Matched constituencies are compared only when both elections declare the same boundarySetId. Winner changes compare the winning party labels; majority is the reported winner-to-runner-up vote margin. Winner share uses the source-reported winner party votes divided by valid votes. A notional result is modelled party support, not a named candidate result. This is historical comparison, not a forecast.',
+    scope: 'UK results where present in the selected datasets; polling context is national GB/UK only and is not a constituency estimate.',
+    sources,
+    catalogue: {
+      schemaVersion: manifest?.schemaVersion ?? null,
+      updatedAt: manifest?.updatedAt ?? null,
+      immutableFileHash: manifest?.releaseId || manifest?.contentHash || null,
+    },
+    pollingProvider: pollingProvider ? {
+      name: pollingProvider.name || null,
+      sourceUrl: pollingProvider.sourceUrl || null,
+      datasetUrl: pollingProvider.datasetUrl || null,
+      license: pollingProvider.license || null,
+      attribution: pollingProvider.attribution || null,
+      updatedAt: pollingProvider.updatedAt || pollingUpdatedAt || null,
+      coverage: pollingProvider.coverage || null,
+      methodology: pollingProvider.averagePolicy || null,
+    } : null,
+    rows: pairs.map(({ current, previous, changed }) => ({
+      code: current.gss || current.areaCode || current.id,
+      constituency: current.name,
+      baselineWinner: text(previous.partyGroup),
+      selectedWinner: text(current.partyGroup),
+      changed: Boolean(changed),
+      baselineCandidate: winnerCandidate(previous),
+      selectedCandidate: winnerCandidate(current),
+      baselinePartyVotes: partyVotes(previous),
+      baselineValidVotes: validVotes(previous),
+      baselineWinnerShare: share(previous),
+      selectedPartyVotes: partyVotes(current),
+      selectedValidVotes: validVotes(current),
+      selectedWinnerShare: share(current),
+      baselineMargin: margin(previous),
+      selectedMargin: margin(current),
+      baselineTurnout: turnout(previous),
+      selectedTurnout: turnout(current),
+    })),
+    polls: selectedPolls,
+    pollingNote: selectedPolls.length
+      ? 'These are national voting-intention observations linked to the selected election where available. Fieldwork and first publication dates are shown separately. They are context only, not local estimates.'
+      : 'No eligible national polling observations linked to this selected election are included in this archive view. Missing polling is not zero.',
+    replayUrl,
+  };
+}
+
+export function newsroomPackToMarkdown(pack) {
+  const rows = pack.rows.map((row) => `| ${row.constituency} (${row.code}) | ${row.baselineWinner} | ${row.baselineCandidate} | ${row.baselinePartyVotes} / ${row.baselineValidVotes} | ${row.baselineWinnerShare} | ${row.selectedWinner} | ${row.selectedCandidate} | ${row.selectedPartyVotes} / ${row.selectedValidVotes} | ${row.selectedWinnerShare} | ${row.changed ? 'Yes' : 'No'} | ${row.baselineMargin} | ${row.selectedMargin} | ${row.baselineTurnout} | ${row.selectedTurnout} |`).join('\n');
+  const sources = pack.sources.map((source) => `- **${source.label}** (${source.resultType}); boundaries: ${source.boundaries}${source.sourceName ? `; publisher: ${source.sourceName}` : ''}${source.license ? `; licence: ${source.license}` : ''}${source.url ? `; [source](${source.url})` : ''}${source.attribution ? `; attribution: ${source.attribution}` : ''}${source.caveat ? `; caveat: ${source.caveat}` : ''}`).join('\n');
+  const polls = pack.polls.length ? pack.polls.map((poll) => `- ${poll.pollster}: fieldwork ${poll.fieldwork}; published ${poll.published}; ${poll.geography}; ${poll.isMrp ? 'MRP estimate' : 'voting intention'}${poll.url ? `; [source](${poll.url})` : ''}`).join('\n') : '- No linked observations included.';
+  const pollingProvider = pack.pollingProvider
+    ? `Archive: ${pack.pollingProvider.name || 'Provider not reported'}; updated ${text(pack.pollingProvider.updatedAt)}${pack.pollingProvider.sourceUrl ? `; [provider](${pack.pollingProvider.sourceUrl})` : ''}${pack.pollingProvider.datasetUrl ? `; [dataset](${pack.pollingProvider.datasetUrl})` : ''}${pack.pollingProvider.license ? `; licence: ${pack.pollingProvider.license}` : ''}${pack.pollingProvider.attribution ? `; attribution: ${pack.pollingProvider.attribution}` : ''}\n\nCoverage: ${text(pack.pollingProvider.coverage)}\n\nMethod: ${text(pack.pollingProvider.methodology)}`
+    : 'Polling archive provider metadata unavailable.';
+  const release = `Catalogue schema: ${text(pack.catalogue.schemaVersion)}; updated: ${text(pack.catalogue.updatedAt)}; immutable global data hash: ${text(pack.catalogue.immutableFileHash)}.`;
+  return `# ${pack.title}\n\n## Story draft\n\n**Question:** ${pack.question || 'Add the reporting question.'}\n\n**Caption:** ${pack.caption || 'Add a chart caption.'}\n\n**Chart alternative text:** ${pack.altText || 'Describe the main comparison for readers who cannot see the chart.'}\n\n## Scope and method\n\n${pack.scope} ${pack.method}\n\n## Selected constituencies\n\n| Constituency (code) | Baseline winner party | Baseline candidate | Baseline winning-party votes / valid votes | Baseline winner share | Selected winner party | Selected candidate | Selected winning-party votes / valid votes | Selected winner share | Winner changed | Baseline margin | Selected margin | Baseline turnout | Selected turnout |\n| --- | --- | --- | ---: | ---: | --- | --- | ---: | ---: | --- | ---: | ---: | ---: | ---: |\n${rows || '| No places selected | | | | | | | | | | | | | |'}\n\n## Election sources and boundaries\n\n${sources || '- Source metadata unavailable.'}\n\n## Polling context\n\n${pack.pollingNote}\n\n${pollingProvider}\n\n${polls}\n\n## Reproducibility\n\nExact interface-state replay URL: ${pack.replayUrl || 'Share the comparison view from the app.'}\n\n${release} The URL pins selected election IDs, the boundary-aware comparison, and selected places; it does not bundle election data files. The current global catalogue does not publish an immutable content hash, so a later site data update may change the replayed values.\n`;
+}
+
+export function downloadNewsroomPack(pack) {
+  const file = new Blob([newsroomPackToMarkdown(pack)], { type: 'text/markdown;charset=utf-8' });
+  const href = URL.createObjectURL(file);
+  const link = document.createElement('a');
+  link.href = href;
+  link.download = 'genny-tracks-newsroom-story-pack.md';
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(href);
+}

@@ -38,6 +38,14 @@ describe('scenario sharing and exports', () => {
     expect(new URLSearchParams(window.location.search).get('unrelated')).toBe('1');
   });
 
+  test('round-trips at most five selected compare places in a replay URL', () => {
+    window.history.replaceState({}, '', '/gennytracks/?unrelated=1');
+    writeShareState({ election: '2024', view: 'compare', compare: '2019-notional-2024', compareSeats: ['E0001', 'E0002', 'E0002', 'E0003', 'E0004', 'E0005', 'E0006'] });
+    expect(readShareState().compareSeats).toEqual(['E0001', 'E0002', 'E0003', 'E0004', 'E0005']);
+    expect(readShareState()).toMatchObject({ election: '2024', view: 'compare', compare: '2019-notional-2024' });
+    expect(new URLSearchParams(window.location.search).get('unrelated')).toBe('1');
+  });
+
   test('round-trips legacy single-party swing and method/eligibility fields', () => {
     window.history.replaceState({}, '', '/gennytracks/?unrelated=1');
     writeShareState({

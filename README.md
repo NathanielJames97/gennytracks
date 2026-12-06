@@ -251,6 +251,15 @@ highlight the same selection. **Copy link** preserves these controls; **Export
 comparison** downloads the filtered matched seats with source and boundary
 metadata. Different boundary sets export area party totals instead.
 
+On a matching boundary set, open the detailed controls and choose two to five
+constituencies to build a newsroom story. The export includes a question,
+caption, chart alternative text, selected-place CSV, source/licence notes,
+dated national polling context and the replay URL. Scenario-result and Hull
+case seats can be added to this same comparison. Draft text stays in the page
+until download; it is not a private server-side project. See the [research
+workspace playtest and status](docs/research-workspace-playtest.md) for exact
+manual checks and remaining setup.
+
 See [the comparison overhaul plan](docs/comparison-overhaul.md) for validation
 and the next priorities. Run `node scripts/smoke-comparison.mjs` after a build
 with Playwright available to repeat the local production-browser checks.
