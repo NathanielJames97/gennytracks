@@ -12,6 +12,8 @@ export async function onRequestGet({ request, env }) {
         a.sub AS subject,
         a.email,
         a.display_name AS name,
+        a.account_kind AS accountKind,
+        (SELECT COUNT(*) FROM passkey_credentials p WHERE p.subject = a.sub) AS passkeyCount,
         a.created_at AS createdAt,
         CASE WHEN EXISTS (
           SELECT 1 FROM entitlements e
@@ -32,7 +34,8 @@ export async function onRequestGet({ request, env }) {
         ) AS expiresAt
       FROM accounts a
       WHERE (?2 = '' OR instr(lower(a.email), lower(?2)) > 0
-        OR instr(lower(a.display_name), lower(?2)) > 0)
+        OR instr(lower(a.display_name), lower(?2)) > 0
+        OR instr(lower(a.sub), lower(?2)) > 0)
       ORDER BY a.created_at DESC
       LIMIT 100
     `).bind(now, query).all();

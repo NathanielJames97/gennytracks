@@ -3,6 +3,8 @@
   "version": "0.2.0",
   "private": true,
   "dependencies": {
+    "@simplewebauthn/browser": "14.0.0",
+    "@simplewebauthn/server": "14.1.0",
     "jose": "6.3.0",
     "leaflet": "^1.9.4",
     "react": "^18.3.1",

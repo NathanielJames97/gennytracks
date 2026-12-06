@@ -36,6 +36,18 @@
 .access-status-line { padding: 10px 0; border-top: 1px solid var(--line-soft); border-bottom: 1px solid var(--line-soft); }
 .access-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .access-feedback { padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius-s); background: var(--panel-2); color: var(--text) !important; }
+.passkey-form { display: grid; gap: 10px; margin-top: 14px; }
+.passkey-form label { display: grid; gap: 5px; color: var(--muted); font-size: 12px; font-weight: 600; }
+.passkey-form input { width: 100%; min-width: 0; min-height: 40px; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius-s); background: var(--panel-2); color: var(--text); font: inherit; }
+.account-create { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line-soft); }
+.account-create summary { color: var(--accent-strong); cursor: pointer; font-weight: 650; }
+.passkey-list { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line-soft); }
+.passkey-list h4, .passkey-form h4 { margin: 0 0 8px; font-size: 15px; }
+.passkey-list ul { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.passkey-list li { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 9px 0; border-top: 1px solid var(--line-soft); color: var(--muted); font-size: 13px; }
+.passkey-form.owner-setup { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--line-soft); }
+.recovery-code-card { margin: 14px 0; }
+.recovery-code-card code { display: block; margin: 12px 0; padding: 12px; border: 1px solid var(--accent-line); border-radius: var(--radius-s); background: var(--panel-2); color: var(--text); font-size: 14px; overflow-wrap: anywhere; user-select: all; }
 .access-subject { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line-soft); }
 .access-subject summary, .admin-subject summary { color: var(--accent-strong); cursor: pointer; font-weight: 600; }
 .access-subject code, .admin-subject code { display: block; max-width: 100%; overflow-wrap: anywhere; margin: 7px 0; }

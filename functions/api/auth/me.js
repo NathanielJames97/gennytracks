@@ -1,4 +1,4 @@
-import { json, requireDatabase, getSession } from '../../_lib/access.js';
+import { json, requireDatabase, getSession, isOwnerSubject } from '../../_lib/access.js';
 
 export async function onRequestGet({ request, env }) {
   const unavailable = requireDatabase(env);
@@ -14,11 +14,14 @@ export async function onRequestGet({ request, env }) {
       ORDER BY expires_at DESC LIMIT 1
     `).bind(session.subject, now).first();
 
+    const isOwner = await isOwnerSubject(env.DB, session.subject);
+    const owner = await env.DB.prepare('SELECT subject FROM site_owner WHERE singleton_id = 1 LIMIT 1').first();
     return json({
       authenticated: true,
-      isOwner: typeof env.OWNER_GOOGLE_SUB === 'string'
-        && env.OWNER_GOOGLE_SUB.length > 0
-        && session.subject === env.OWNER_GOOGLE_SUB,
+      isOwner: isOwner && session.auth_method === 'passkey',
+      ownerSetupAvailable: !owner && session.auth_method === 'passkey'
+        && typeof env.OWNER_SETUP_TOKEN === 'string' && env.OWNER_SETUP_TOKEN.length >= 32,
+      accountKind: (await env.DB.prepare('SELECT account_kind FROM accounts WHERE sub = ?1 LIMIT 1').bind(session.subject).first())?.account_kind || 'legacy',
       account: {
         subject: session.subject,
         email: session.email,

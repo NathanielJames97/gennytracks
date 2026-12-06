@@ -28,16 +28,18 @@ class MemoryD1 {
     this.audit = [];
     this.adminReads = 0;
     this.nextId = 1;
+    this.owner = null;
   }
   prepare(sql) { return new Statement(this, sql); }
   first(sql, args) {
+    if (sql.includes('FROM site_owner')) return this.owner ? { subject: this.owner } : null;
     if (sql.includes('FROM sessions s JOIN accounts')) {
       const [hash, now] = args;
       const session = this.sessions.get(hash);
       if (!session || session.revoked_at || session.expires_at <= now) return null;
       const account = this.accounts.get(session.subject);
       return account ? {
-        subject: session.subject, expires_at: session.expires_at,
+        subject: session.subject, expires_at: session.expires_at, auth_method: session.auth_method || 'passkey',
         email: account.email, display_name: account.display_name,
       } : null;
     }
@@ -69,6 +71,7 @@ class MemoryD1 {
             .sort((a, b) => b.expires_at - a.expires_at)[0];
           return {
             subject: account.sub, email: account.email, name: account.display_name,
+            accountKind: account.account_kind || 'legacy', passkeyCount: 0,
             createdAt: account.created_at, accessStatus: grant ? 'active' : 'none',
             accessSource: grant?.source || null, expiresAt: grant?.expires_at || null,
           };
@@ -146,13 +149,14 @@ class MemoryD1 {
 async function createContext() {
   const db = new MemoryD1();
   const now = Math.floor(Date.now() / 1000);
+  db.owner = 'owner-sub';
   db.accounts.set('owner-sub', { sub: 'owner-sub', email: 'owner@example.test', display_name: 'Owner', created_at: now - 10 });
   db.accounts.set('member-sub', { sub: 'member-sub', email: 'member@example.test', display_name: 'Member', created_at: now });
   const tokens = { owner: 'owner-session', member: 'member-session', expired: 'expired-session' };
-  db.sessions.set(await sha256Hex(tokens.owner), { subject: 'owner-sub', expires_at: now + 3600, revoked_at: null });
-  db.sessions.set(await sha256Hex(tokens.member), { subject: 'member-sub', expires_at: now + 3600, revoked_at: null });
-  db.sessions.set(await sha256Hex(tokens.expired), { subject: 'member-sub', expires_at: now - 1, revoked_at: null });
-  return { db, now, tokens, env: { DB: db, OWNER_GOOGLE_SUB: 'owner-sub' } };
+  db.sessions.set(await sha256Hex(tokens.owner), { subject: 'owner-sub', auth_method: 'passkey', expires_at: now + 3600, revoked_at: null });
+  db.sessions.set(await sha256Hex(tokens.member), { subject: 'member-sub', auth_method: 'passkey', expires_at: now + 3600, revoked_at: null });
+  db.sessions.set(await sha256Hex(tokens.expired), { subject: 'member-sub', auth_method: 'passkey', expires_at: now - 1, revoked_at: null });
+  return { db, now, tokens, env: { DB: db } };
 }
 
 function request(path, token, { method = 'GET', body, origin = 'https://site.example' } = {}) {
@@ -179,8 +183,10 @@ describe('server identity and access controls', () => {
     const expired = await getSession(request('/api/auth/me', tokens.expired), env);
     expect(expired).toBeNull();
 
+    db.owner = null;
     const notBootstrapped = await requireOwner(request('/api/admin/accounts', tokens.owner), { DB: db });
     expect(notBootstrapped.response.status).toBe(503);
+    db.owner = 'owner-sub';
 
     const list = await listAccounts({ request: request('/api/admin/accounts', tokens.member), env });
     expect(list.status).toBe(403);

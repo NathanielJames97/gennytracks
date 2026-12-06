@@ -57,8 +57,6 @@ export default function AdminPortal({ onNavigate }) {
     return () => { active = false; };
   }, []);
 
-  const signInUrl = '/api/auth/google?returnTo=' + encodeURIComponent('/?view=admin');
-
   async function submitSearch(event) {
     event.preventDefault();
     setError('');
@@ -110,8 +108,8 @@ export default function AdminPortal({ onNavigate }) {
       {phase === 'signed-out' && (
         <section className="access-card">
           <h3>Sign in required</h3>
-          <p>Sign in with the configured owner account to continue.</p>
-          <a className="access-primary" href={signInUrl}>Continue with Google</a>
+          <p>Sign in with the owner passkey on the access page to continue.</p>
+          <button className="access-primary" type="button" onClick={() => onNavigate('access')}>Go to passkey sign-in</button>
         </section>
       )}
       {phase === 'denied' && (
@@ -135,7 +133,7 @@ export default function AdminPortal({ onNavigate }) {
             <h3>Find accounts</h3>
             <form className="admin-search" onSubmit={submitSearch}>
               <label>
-                <span>Search by name or email</span>
+              <span>Search by name, email, or account ID</span>
                 <input value={query} onChange={(event) => setQuery(event.target.value)} type="search" maxLength={100} />
               </label>
               <button className="access-secondary" type="submit">Search accounts</button>
@@ -157,8 +155,9 @@ export default function AdminPortal({ onNavigate }) {
                   {accounts.map((account) => (
                     <tr key={account.subject}>
                       <td>
-                        <strong>{account.name || 'Google account'}</strong>
-                        <span className="admin-email">{account.email}</span>
+                        <strong>{account.name || 'Passkey account'}</strong>
+                        <span className="admin-email">{account.email || 'No email linked'}</span>
+                        <span className="admin-email">{account.accountKind === 'passkey' ? `Passkey account · ${account.passkeyCount} passkey(s)` : 'Legacy account'}</span>
                         <details className="admin-subject"><summary>Account ID</summary><code>{account.subject}</code></details>
                       </td>
                       <td>

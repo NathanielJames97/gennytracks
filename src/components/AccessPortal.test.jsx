@@ -4,6 +4,12 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import AccessPortal from './AccessPortal';
 import AdminPortal from './AdminPortal';
 
+vi.mock('@simplewebauthn/browser', () => ({
+  browserSupportsWebAuthn: () => true,
+  startRegistration: vi.fn(async () => ({ id: 'credential-fixture', response: {} })),
+  startAuthentication: vi.fn(async () => ({ id: 'credential-fixture', response: {} })),
+}));
+
 function jsonResponse(body, status = 200) {
   return new Response(JSON.stringify(body), {
     status,
@@ -20,14 +26,36 @@ describe('Election Lab access screens', () => {
   it('keeps purchase unavailable and makes no checkout or payment request', async () => {
     global.fetch.mockResolvedValue(jsonResponse({ authenticated: false }));
     render(<AccessPortal onNavigate={vi.fn()} />);
-    expect(await screen.findByRole('link', { name: 'Continue with Google' })).toHaveAttribute(
-      'href', expect.stringContaining('/api/auth/google'),
-    );
+    expect(await screen.findByRole('button', { name: 'Sign in with passkey' })).toBeInTheDocument();
     expect(screen.getByText('Coming soon')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Purchase unavailable' })).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: 'Purchase unavailable' }));
     await waitFor(() => expect(global.fetch).toHaveBeenCalledTimes(1));
     expect(global.fetch.mock.calls.map(([url]) => url)).toEqual(['/api/auth/me']);
+  });
+
+  it('creates an account through the passkey routes without requesting payment', async () => {
+    global.fetch
+      .mockResolvedValueOnce(jsonResponse({ authenticated: false }))
+      .mockResolvedValueOnce(jsonResponse({ challenge: 'registration-options' }))
+      .mockResolvedValueOnce(jsonResponse({ authenticated: true }))
+      .mockResolvedValueOnce(jsonResponse({
+        authenticated: true, isOwner: false, ownerSetupAvailable: true,
+        account: { subject: 'passkey-sub', email: '', name: 'Seminar tutor' },
+        pilotAccess: { status: 'none' },
+      }))
+      .mockResolvedValueOnce(jsonResponse({ passkeys: [{ id: 'key-1', deviceType: 'singleDevice', createdAt: 10 }] }));
+    render(<AccessPortal onNavigate={vi.fn()} />);
+    fireEvent.click(await screen.findByText('Create a new passkey account'));
+    fireEvent.change(screen.getByLabelText('Display name'), { target: { value: 'Seminar tutor' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create account with passkey' }));
+    expect(await screen.findByRole('heading', { name: 'Your account' })).toBeInTheDocument();
+    expect(await screen.findByText(/Passkeys on this account/)).toBeInTheDocument();
+    expect(global.fetch.mock.calls.map(([url]) => url)).toEqual([
+      '/api/auth/me', '/api/auth/register/options', '/api/auth/register/verify',
+      '/api/auth/me', '/api/account/passkeys',
+    ]);
+    expect(global.fetch.mock.calls.some(([url]) => String(url).includes('checkout') || String(url).includes('payment'))).toBe(false);
   });
 
   it('does not request the admin account list for an ordinary signed-in member', async () => {
@@ -77,12 +105,13 @@ describe('Election Lab access screens', () => {
         account: { subject: 'member-sub', email: 'member@example.test', name: 'Member' },
         pilotAccess: { status: 'none' },
       }))
+      .mockResolvedValueOnce(jsonResponse({ passkeys: [] }))
       .mockResolvedValueOnce(jsonResponse({ ok: true }));
     render(<AccessPortal onNavigate={vi.fn()} />);
     expect(await screen.findByRole('heading', { name: 'Your account' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
-    expect(await screen.findByRole('link', { name: 'Continue with Google' })).toBeInTheDocument();
-    expect(global.fetch.mock.calls[1]).toMatchObject(['/api/auth/logout', expect.objectContaining({ method: 'POST' })]);
+    expect(await screen.findByRole('button', { name: 'Sign in with passkey' })).toBeInTheDocument();
+    expect(global.fetch.mock.calls[2]).toMatchObject(['/api/auth/logout', expect.objectContaining({ method: 'POST' })]);
   });
 
   it('posts a server-side revoke and refreshes the displayed entitlement', async () => {

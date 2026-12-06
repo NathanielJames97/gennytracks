@@ -58,6 +58,8 @@ describe('D1 schema and persisted access routes', () => {
     database.exec('PRAGMA foreign_keys=ON');
     database.exec(readFileSync(new URL('../../migrations/0001_access.sql', import.meta.url), 'utf8'));
     database.exec(readFileSync(new URL('../../migrations/0002_private_scenarios.sql', import.meta.url), 'utf8'));
+    database.exec(readFileSync(new URL('../../migrations/0003_passkeys.sql', import.meta.url), 'utf8'));
+    database.exec(readFileSync(new URL('../../migrations/0004_session_auth_method.sql', import.meta.url), 'utf8'));
     const db = new SQLiteD1(database);
     const env = { DB: db, GOOGLE_CLIENT_ID: 'test-client.apps.googleusercontent.com', GOOGLE_CLIENT_SECRET: 'test-client-secret' };
 
@@ -165,6 +167,8 @@ describe('D1 schema and persisted access routes', () => {
     database.exec('PRAGMA foreign_keys=ON');
     database.exec(readFileSync(new URL('../../migrations/0001_access.sql', import.meta.url), 'utf8'));
     database.exec(readFileSync(new URL('../../migrations/0002_private_scenarios.sql', import.meta.url), 'utf8'));
+    database.exec(readFileSync(new URL('../../migrations/0003_passkeys.sql', import.meta.url), 'utf8'));
+    database.exec(readFileSync(new URL('../../migrations/0004_session_auth_method.sql', import.meta.url), 'utf8'));
 
     const db = new SQLiteD1(database);
     const now = Math.floor(Date.now() / 1000);
@@ -175,14 +179,16 @@ describe('D1 schema and persisted access routes', () => {
     for (const identity of identities) {
       database.prepare('INSERT INTO accounts (sub, email, display_name, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?4)')
         .run(identity.sub, identity.email, identity.sub, now);
-      database.prepare('INSERT INTO sessions (token_hash, subject, created_at, expires_at) VALUES (?1, ?2, ?3, ?4)')
+      database.prepare('INSERT INTO sessions (token_hash, subject, created_at, expires_at, auth_method) VALUES (?1, ?2, ?3, ?4, \'passkey\')')
         .run(await sha256Hex(identity.token), identity.sub, now, now + 3600);
       database.prepare(`
         INSERT INTO entitlements (subject, scope, source, status, granted_by, granted_at, expires_at)
         VALUES (?1, 'pilot_lab', 'manual', 'active', 'owner-sub', ?2, ?3)
       `).run(identity.sub, now, now + 3600);
     }
-    const env = { DB: db, OWNER_GOOGLE_SUB: 'owner-sub' };
+    database.prepare('INSERT INTO site_owner (singleton_id, subject, established_at) VALUES (1, ?1, ?2)')
+      .run('owner-sub', now);
+    const env = { DB: db };
 
     const saved = await savePrivateScenario({
       request: makeRequest('/api/private/scenarios', 'member-session', 'POST', {

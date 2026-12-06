@@ -65,7 +65,7 @@ export async function getSession(request, env) {
   const tokenHash = await sha256Hex(token);
   const now = Math.floor(Date.now() / 1000);
   return env.DB.prepare(`
-    SELECT s.subject, s.expires_at, a.email, a.display_name
+    SELECT s.subject, s.expires_at, s.auth_method, a.email, a.display_name
     FROM sessions s JOIN accounts a ON a.sub = s.subject
     WHERE s.token_hash = ?1 AND s.revoked_at IS NULL AND s.expires_at > ?2
     LIMIT 1
@@ -97,15 +97,25 @@ export async function requirePilotAccess(request, env) {
 export async function requireOwner(request, env) {
   const unavailable = requireDatabase(env);
   if (unavailable) return { response: unavailable };
-  if (typeof env.OWNER_GOOGLE_SUB !== 'string' || !env.OWNER_GOOGLE_SUB.trim()) {
-    return { response: json({ error: 'owner_not_configured', message: 'Owner access has not been bootstrapped.' }, 503) };
-  }
   const auth = await requireSession(request, env);
   if (auth.response) return auth;
-  if (auth.session.subject !== env.OWNER_GOOGLE_SUB) {
+  if (auth.session.auth_method !== 'passkey') {
+    return { response: json({ error: 'passkey_authentication_required' }, 403) };
+  }
+  const owner = await env.DB.prepare('SELECT subject FROM site_owner WHERE singleton_id = 1 LIMIT 1').first();
+  if (!owner) {
+    return { response: json({ error: 'owner_not_configured', message: 'Owner access has not been bootstrapped.' }, 503) };
+  }
+  if (auth.session.subject !== owner.subject) {
     return { response: json({ error: 'forbidden' }, 403) };
   }
   return auth;
+}
+
+export async function isOwnerSubject(db, subject) {
+  if (!db || typeof subject !== 'string' || !subject) return false;
+  const owner = await db.prepare('SELECT subject FROM site_owner WHERE singleton_id = 1 LIMIT 1').first();
+  return owner?.subject === subject;
 }
 
 export function isSameOriginWrite(request) {
