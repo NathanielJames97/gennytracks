@@ -23,6 +23,10 @@ import { calculateBaselineShares, PARTY_SCENARIO_METHOD, simulatePartyShareScena
 import { canonicalPartyName } from './lib/parties.mjs';
 import ElectionLab from './components/ElectionLab';
 import DiscoveryPanel from './components/DiscoveryPanel';
+import AccessPortal from './components/AccessPortal';
+import AdminPortal from './components/AdminPortal';
+import PrivateScenarioLibrary from './components/PrivateScenarioLibrary';
+import { redactPrivateScenarioFromShare } from './lib/private-scenario';
 import { ELECTION_LAB_MODEL_VERSION, ELECTION_LAB_RELEASE_ID } from './lib/election-lab.mjs';
 import { ELECTION_LAB_SENSITIVITY_VERSION } from './lib/election-lab-sensitivity.mjs';
 import { downloadElectionLabCsv, downloadElectionLabPng } from './lib/election-lab-export.mjs';
@@ -223,8 +227,9 @@ export default function App() {
   const [selectedId, setSelectedId] = useState(routeState.seat || null);
   const [query, setQuery] = useState(routeState.q || '');
   const [tab, setTab] = useState([
-    'overview', 'census', 'correlate', 'seat', 'history', 'compare', 'scenario', 'polling', 'backtest', 'list', 'lab', 'discovery',
+    'overview', 'census', 'correlate', 'seat', 'history', 'compare', 'scenario', 'polling', 'backtest', 'list', 'lab', 'discovery', 'access', 'admin',
   ].includes(routeState.view) ? routeState.view : 'overview');
+  const accountTab = tab === 'access' || tab === 'admin';
   const activeReleasePointer = useDataFile('research-release.json');
   const activeDataReleaseId = activeReleasePointer.data?.releaseId || null;
   const researchReleaseFile = useDataFile(tab === 'compare' ? activeReleasePointer.data?.manifestPath || null : null);
@@ -243,6 +248,7 @@ export default function App() {
     assumptionSetId: ELECTION_LAB_MODEL_VERSION,
     region: 'UK',
   });
+  const [privateLabState, setPrivateLabState] = useState(false);
   const labFileRequests = tab === 'lab' ? [
     { id: 'manifest', path: 'lab-releases/v1/manifest.json' },
     { id: 'declared', path: 'lab-releases/v1/2024.json' },
@@ -484,7 +490,7 @@ export default function App() {
   }, [pinnedDataReleaseId, activeDataReleaseId]);
 
   useEffect(() => {
-    writeShareState({
+    const shareState = {
       election: electionId || requestedElectionId, mode, party: partyFilter, seat: selectedId,
       region: regionFilter,
       view: tab, compare: tab === 'compare' ? compareId : null, query,
@@ -497,8 +503,9 @@ export default function App() {
       dataReleaseId: pinnedDataReleaseId || activeDataReleaseId,
       discoveryDate: tab === 'discovery' ? discoveryDate : null,
       projection: projectionAvailable, comparisonFilters: tab === 'compare' ? comparisonFilters : null,
-    });
-  }, [electionId, requestedElectionId, mode, partyFilter, regionFilter, selectedId, tab, compareId, query, scenario, projectionAvailable, comparisonFilters, compatibleComparisonsOnly, compareSelectedIds, labState, pinnedDataReleaseId, activeDataReleaseId, discoveryDate]);
+    };
+    writeShareState(privateLabState ? redactPrivateScenarioFromShare(shareState, true) : shareState);
+  }, [electionId, requestedElectionId, mode, partyFilter, regionFilter, selectedId, tab, compareId, query, scenario, projectionAvailable, comparisonFilters, compatibleComparisonsOnly, compareSelectedIds, labState, privateLabState, pinnedDataReleaseId, activeDataReleaseId, discoveryDate]);
 
   /**
    * The map's metric lives on the boundary feature properties, while the seat
@@ -720,24 +727,40 @@ export default function App() {
     onUseScenario={(nextScenario) => { setScenario(nextScenario); setProjection(false); setTab('scenario'); }}
   />;
   const backtestPanel = <BacktestPanel elections={historyElections} files={backtestFiles.data} polls={pollsFile.data} />;
-  const labPanel = <ElectionLab
-    data={labFiles.data}
-    status={labFiles.status}
-    error={labFiles.error}
-    pollsData={pollsFile.data}
-    pollsStatus={pollsFile.status}
-    pollsError={pollsFile.error}
-    state={labState}
-    onStateChange={setLabState}
-    onAddToCompare={(id) => {
-      setRequestedElectionId('2024');
-      setCompareId('2019-notional-2024');
-      setComparisonFilters(DEFAULT_COMPARISON_FILTERS);
-      setCompareSelectedIds((current) => addResearchPlace(current, id));
-      setComparisonDetailsOpen(true);
-      setTab('compare');
-    }}
-  />;
+  const labPanel = <>
+    <ElectionLab
+      data={labFiles.data}
+      status={labFiles.status}
+      error={labFiles.error}
+      pollsData={pollsFile.data}
+      pollsStatus={pollsFile.status}
+      pollsError={pollsFile.error}
+      state={labState}
+      onStateChange={setLabState}
+      onAddToCompare={(id) => {
+        setRequestedElectionId('2024');
+        setCompareId('2019-notional-2024');
+        setComparisonFilters(DEFAULT_COMPARISON_FILTERS);
+        setCompareSelectedIds((current) => addResearchPlace(current, id));
+        setComparisonDetailsOpen(true);
+        setTab('compare');
+      }}
+    />
+    <PrivateScenarioLibrary
+      currentState={labState}
+      onOpen={(savedState) => { setPrivateLabState(true); setLabState(savedState); setTab('lab'); }}
+      onMarkPrivate={() => setPrivateLabState(true)}
+      onMakePublic={() => {
+        setPrivateLabState(false);
+        setLabState({
+          releaseId: ELECTION_LAB_RELEASE_ID,
+          modelVersion: ELECTION_LAB_MODEL_VERSION,
+          assumptionSetId: ELECTION_LAB_MODEL_VERSION,
+          region: 'UK',
+        });
+      }}
+    />
+  </>;
   const discoveryPanel = discoveryStatus === 'loading'
     ? <p className="hint" role="status">Loading the pinned 2024 declared result and the published 2019 notional comparison.</p>
     : discoveryStatus === 'error'
@@ -799,11 +822,13 @@ export default function App() {
     ...(selected ? [['seat', 'Seat'], ['history', 'History']] : []),
     ['compare', 'Compare'],
     ['lab', 'Election Lab'],
+    ['access', 'Account'],
   ];
 
   return (
     <div className={[
       'App',
+      accountTab ? 'account-app' : '',
       tab === 'compare' ? 'comparison-app' : ['scenario', 'polling', 'backtest', 'lab', 'discovery'].includes(tab) ? 'scenario-app' : '',
       tab === 'lab' ? 'lab-app' : '',
       tab === 'discovery' ? 'discover-app' : '',
@@ -899,6 +924,7 @@ export default function App() {
             ['compare', 'Compare'],
             ['lab', 'Election Lab'],
             ['discovery', 'Discovery'],
+            ['access', 'Account'],
             ['scenario', 'Scenario'],
             ['polling', 'Polling'],
             ['backtest', 'Backtest'],
@@ -939,7 +965,11 @@ export default function App() {
         )}
 
         <div className="panel-body">
-          {pinnedReleaseMismatch && releaseSensitiveTab ? (
+          {accountTab ? (
+            tab === 'access'
+              ? <AccessPortal onNavigate={setTab} />
+              : <AdminPortal onNavigate={setTab} />
+          ) : pinnedReleaseMismatch && releaseSensitiveTab ? (
             <section className="release-pin-warning" role="alert">
               <h2>This replay uses another data release</h2>
               <p>The link pins {pinnedDataReleaseId}, while this deployment serves {activeDataReleaseId}. I have paused this analysis so newer inputs are not presented as the saved result.</p>

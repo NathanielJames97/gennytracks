@@ -714,3 +714,73 @@ test('comparison picker labels boundaries, filters choices, and falls back when 
   await waitFor(() => expect(picker).toHaveValue('2019-notional-2024'));
   await waitFor(() => expect(new URLSearchParams(window.location.search).get('compareCompatible')).toBe('1'));
 });
+
+test('opens the account route from the app and limits owner account loading to the verified owner', async () => {
+  window.history.replaceState({}, '', '/');
+  mockPublicDataFiles();
+  const publicDataFetch = global.fetch;
+  const fetchMock = vi.fn((url, options) => {
+    if (url === '/api/auth/me') {
+      return Promise.resolve(new Response(JSON.stringify({
+        authenticated: true,
+        isOwner: true,
+        account: { subject: 'verified-owner-sub', name: 'Nate', email: 'owner@example.test' },
+        pilotAccess: { status: 'none' },
+      }), { headers: { 'Content-Type': 'application/json' } }));
+    }
+    if (String(url).startsWith('/api/admin/accounts')) {
+      return Promise.resolve(new Response(JSON.stringify({ accounts: [], audit: [] }), {
+        headers: { 'Content-Type': 'application/json' },
+      }));
+    }
+    return publicDataFetch(url, options);
+  });
+  vi.stubGlobal('fetch', fetchMock);
+  global.fetch = fetchMock;
+
+  render(<App />);
+  fireEvent.click(await screen.findByRole('tab', { name: 'Account' }));
+  expect(await screen.findByRole('heading', { name: 'Access for teaching and journalism' })).toBeInTheDocument();
+  expect(new URLSearchParams(window.location.search).get('view')).toBe('access');
+  fireEvent.click(await screen.findByRole('button', { name: 'Open owner admin' }));
+  expect(await screen.findByRole('heading', { name: 'Account and pilot access' })).toBeInTheDocument();
+  expect(await screen.findByText('No matching accounts.')).toBeInTheDocument();
+  expect(new URLSearchParams(window.location.search).get('view')).toBe('admin');
+  expect(global.fetch.mock.calls.map(([url]) => String(url)).filter((url) => url.startsWith('/api/admin/accounts'))).toHaveLength(1);
+});
+
+test('saves a private Lab scenario through its API and removes its inputs from the public replay URL', async () => {
+  window.history.replaceState({}, '', '/?view=lab');
+  mockPublicDataFiles();
+  const publicDataFetch = global.fetch;
+  const savedRow = {
+    id: 'private-1', name: 'Private newsroom test', releasePin: 'gennytracks-election-lab-v1',
+    updatedAt: Math.floor(Date.now() / 1000), state: { releaseId: 'gennytracks-election-lab-v1', modelVersion: 'v1' },
+  };
+  const fetchMock = vi.fn((url, options) => {
+    if (url === '/api/private/scenarios' && options?.method === 'POST') {
+      return Promise.resolve(new Response(JSON.stringify({ id: savedRow.id }), {
+        status: 201, headers: { 'Content-Type': 'application/json' },
+      }));
+    }
+    if (url === '/api/private/scenarios') {
+      const scenarios = global.fetch.mock.calls.some(([, request]) => request?.method === 'POST') ? [savedRow] : [];
+      return Promise.resolve(new Response(JSON.stringify({ scenarios }), {
+        headers: { 'Content-Type': 'application/json' },
+      }));
+    }
+    return publicDataFetch(url, options);
+  });
+  vi.stubGlobal('fetch', fetchMock);
+  global.fetch = fetchMock;
+
+  render(<App />);
+  expect(await screen.findByRole('heading', { name: 'Private saved scenarios' })).toBeInTheDocument();
+  fireEvent.change(await screen.findByLabelText('Name this private scenario'), { target: { value: savedRow.name } });
+  fireEvent.click(await screen.findByRole('button', { name: 'Save privately' }));
+  expect(await screen.findByText('Saved privately to this account.')).toBeInTheDocument();
+  await waitFor(() => expect(new URLSearchParams(window.location.search).has('lab')).toBe(false));
+  expect(new URLSearchParams(window.location.search).get('view')).toBe('lab');
+  const saveCall = global.fetch.mock.calls.find(([url, options]) => url === '/api/private/scenarios' && options?.method === 'POST');
+  expect(JSON.parse(saveCall[1].body)).toMatchObject({ name: savedRow.name, state: expect.any(Object) });
+}, 15000);

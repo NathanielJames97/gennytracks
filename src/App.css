@@ -1643,3 +1643,16 @@ button:disabled { opacity: 0.45; cursor: default; }
   .discovery-table { min-width: 680px; }
   .discovery-heading h2 { font-size: 20px; }
 }
+
+.account-app {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-areas: 'head' 'panel';
+}
+.account-app .header-actions,
+.account-app .modes,
+.account-app .map { display: none; }
+.account-app .panel { grid-area: panel; min-height: 0; min-width: 0; }
+.account-app .panel-body { overflow-y: auto; padding: 0; }
+.account-app .access-portal { width: min(100%, 1120px); }
