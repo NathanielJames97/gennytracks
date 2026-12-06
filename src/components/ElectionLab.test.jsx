@@ -100,6 +100,12 @@ test('keyboard navigation reaches the region selector and exposes the NI allocat
   const { rerender } = render(<ElectionLab data={data} status="ready" state={currentState} onStateChange={onStateChange} />);
 
   userEvent.tab();
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: /Load Yorkshire focus/ }));
+  userEvent.tab();
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: /Load Scotland focus/ }));
+  userEvent.tab();
+  expect(document.activeElement).toBe(screen.getByRole('slider', { name: 'Run A national Labour swing' }));
+  for (let index = 0; index < 10 && !document.activeElement.textContent?.includes('Teach a class'); index += 1) userEvent.tab();
   expect(document.activeElement).toHaveTextContent('Teach a class');
   const selector = screen.getByRole('combobox', { name: 'Inspect region' });
   for (let index = 0; index < 40 && document.activeElement !== selector; index += 1) userEvent.tab();
@@ -128,4 +134,44 @@ test('the sensitivity table sorts its displayed seat rows from the column contro
   expect(constituencySort.closest('th')).toHaveAttribute('aria-sort', 'ascending');
   const names = within(table).getAllByRole('row').slice(1).map((row) => row.querySelector('th').childNodes[0].textContent.trim());
   expect(names).toEqual([...names].sort((left, right) => left.localeCompare(right, 'en-GB')));
+});
+
+test('phone studio uses the real release data and pins changed swing outcomes', () => {
+  const onStateChange = vi.fn();
+  const props = { data, status: 'ready', state: currentState, onStateChange };
+  const { rerender } = render(<ElectionLab {...props} />);
+
+  expect(screen.getByRole('heading', { name: 'Try a swing and see the seats' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: /Load Yorkshire focus/ })).toHaveAttribute('aria-pressed', 'true');
+  expect(screen.getByRole('slider', { name: 'Run A national Labour swing' })).toHaveValue('4');
+  expect(screen.getByRole('status', { name: 'Current scenario result' })).toHaveTextContent('Run A changes 46 of 632 seat winners; Run B changes 46. The runs choose different winners in 8 seats.');
+  const firstSeatRows = screen.getByRole('list', { name: 'First constituency changes from the selected scenario' });
+  expect(within(firstSeatRows).getAllByRole('listitem').slice(0, 3).map((row) => row.textContent)).toEqual([
+    'Bexhill and Battle2024ConservativeRun ALabourRun BConservative',
+    'Bridlington and The Wolds2024ConservativeRun AConservativeRun BLabour',
+    'Brigg and Immingham2024ConservativeRun AConservativeRun BLabour',
+  ]);
+
+  fireEvent.change(screen.getByRole('slider', { name: 'Run A national Labour swing' }), { target: { value: '6' } });
+  const changedState = onStateChange.mock.calls.at(-1)[0];
+  expect(changedState.sensitivity.runs.A.swingPoints).toBe(6);
+  rerender(<ElectionLab {...props} state={changedState} />);
+  expect(screen.getByRole('status', { name: 'Current scenario result' })).toHaveTextContent('At +6.0 pp, Run A changes 65 of 632 seat winners; Run B changes 65. The runs choose different winners in 4 seats.');
+  expect(screen.getByRole('status', { name: 'Current scenario result' })).toHaveTextContent('vote-weighted Labour shares match within model tolerance');
+});
+
+test('phone example buttons and swing control remain keyboard reachable', async () => {
+  const onStateChange = vi.fn();
+  render(<ElectionLab data={data} status="ready" state={currentState} onStateChange={onStateChange} />);
+
+  const scotlandExample = screen.getByRole('button', { name: /Load Scotland focus/ });
+  scotlandExample.focus();
+  expect(document.activeElement).toBe(scotlandExample);
+  await userEvent.keyboard('{Enter}');
+  expect(onStateChange.mock.calls.at(-1)[0].sensitivity.runs.B.focusRegion).toBe('Scotland');
+
+  const slider = screen.getByRole('slider', { name: 'Run A national Labour swing' });
+  slider.focus();
+  expect(document.activeElement).toBe(slider);
+  expect(slider).toHaveAttribute('aria-describedby', 'lab-phone-swing-help');
 });

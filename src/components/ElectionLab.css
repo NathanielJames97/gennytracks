@@ -69,6 +69,7 @@
 .lab-sensitivity-method { margin-top: 2px; }
 .lab-sensitivity-method p + p { margin-top: 7px; }
 .election-lab :is(button, a, select, input, summary):focus-visible { outline: 3px solid var(--accent-line); outline-offset: 2px; }
+.lab-phone-studio { display: none; }
 @media (max-width: 600px) {
   .election-lab { gap: 10px; }
   .election-lab h2 { font-size: 18px; }
@@ -82,4 +83,55 @@
   .lab-guide-actions > div { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .lab-guide-actions a, .lab-guide-actions button, .lab-sensitivity-heading > button, .lab-sensitivity-toolbar > button { justify-content: center; min-height: 42px; }
   .lab-sensitivity-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .lab-phone-studio {
+    display: grid;
+    min-width: 0;
+    gap: 9px;
+    padding: 12px;
+    border: 1px solid var(--accent-line);
+    border-radius: var(--radius-s);
+    background: var(--panel-2);
+    overflow: hidden;
+  }
+  .lab-phone-studio-heading { display: grid; gap: 4px; min-width: 0; }
+  .lab-phone-studio h3 { margin: 0; font-size: 17px; line-height: 1.2; }
+  .lab-phone-scope, .lab-phone-help { color: var(--muted); font-size: 10px; line-height: 1.4; }
+  .lab-phone-examples { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; min-width: 0; }
+  .lab-phone-example {
+    display: grid;
+    align-content: center;
+    gap: 3px;
+    min-width: 0;
+    min-height: 50px;
+    padding: 7px;
+    border: 1px solid var(--line-soft);
+    border-radius: var(--radius-s);
+    background: var(--panel);
+    color: var(--text);
+    text-align: left;
+    cursor: pointer;
+    touch-action: manipulation;
+  }
+  .lab-phone-example[aria-pressed="true"] { border-color: var(--accent-line); background: var(--accent-dim); }
+  .lab-phone-example strong { font-size: 11px; line-height: 1.2; }
+  .lab-phone-example span { color: var(--muted); font-size: 9px; line-height: 1.2; }
+  .lab-phone-swing-control { display: grid; gap: 5px; min-width: 0; }
+  .lab-phone-swing-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; min-width: 0; }
+  .lab-phone-swing-heading label { min-width: 0; color: var(--text); font-size: 12px; font-weight: 700; }
+  .lab-phone-swing-heading output { color: var(--accent-strong); font-size: 23px; font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .lab-phone-swing-control input[type="range"] { width: 100%; min-width: 0; min-height: 44px; margin: 0; accent-color: var(--accent-strong); touch-action: pan-y; }
+  .lab-phone-stepper { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .lab-phone-stepper button { min-width: 0; min-height: 44px; border: 1px solid var(--line-soft); border-radius: var(--radius-s); background: var(--panel); color: var(--text); font: inherit; font-weight: 700; cursor: pointer; touch-action: manipulation; }
+  .lab-phone-stepper button:disabled { opacity: .45; cursor: not-allowed; }
+  .lab-phone-help { margin: 0; }
+  .lab-phone-results { display: grid; gap: 7px; min-width: 0; }
+  .lab-phone-outcome { margin: 0; padding: 9px; border-left: 3px solid var(--accent-strong); border-radius: 0 var(--radius-s) var(--radius-s) 0; background: var(--accent-dim); color: var(--text); font-size: 11px; font-weight: 700; line-height: 1.4; overflow-wrap: anywhere; }
+  .lab-phone-results h4 { margin: 0; color: var(--text); font-size: 11px; line-height: 1.3; }
+  .lab-phone-seat-list { display: grid; gap: 6px; min-width: 0; margin: 0; padding: 0; list-style: none; }
+  .lab-phone-seat-card { display: grid; gap: 5px; min-width: 0; padding: 8px; border: 1px solid var(--line-soft); border-radius: var(--radius-s); background: var(--panel); }
+  .lab-phone-seat-card > strong { min-width: 0; color: var(--text); font-size: 11px; line-height: 1.25; overflow-wrap: anywhere; }
+  .lab-phone-seat-outcomes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; min-width: 0; }
+  .lab-phone-seat-outcomes > span { display: grid; min-width: 0; color: var(--text); font-size: 9px; line-height: 1.25; overflow-wrap: anywhere; }
+  .lab-phone-seat-outcomes small { color: var(--muted); font-size: 9px; }
+  .lab-phone-studio :is(button, input) { max-width: 100%; }
 }

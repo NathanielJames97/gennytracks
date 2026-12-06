@@ -75,6 +75,10 @@ const HAND_EXAMPLE = allocateDhondt([
   { id: 'beta', label: 'Beta', votes: 500 },
   { id: 'gamma', label: 'Gamma', votes: 300 },
 ], 5);
+const PHONE_SWING_EXAMPLES = [
+  { region: 'Yorkshire and The Humber', label: 'Yorkshire focus' },
+  { region: 'Scotland', label: 'Scotland focus' },
+];
 
 const CLASS_STEPS = [
   {
@@ -425,6 +429,17 @@ export default function ElectionLab({
   const stepIndex = journey ? Math.max(0, Math.min(steps.length - 1, Number.isInteger(state.journeyStep) ? state.journeyStep : localJourneyStep)) : 0;
   const step = steps[stepIndex];
   const changingSensitivityRows = sensitivity?.rows.filter((row) => row.aFlip || row.bFlip || row.a.winner !== row.b.winner) || [];
+  const aFlipCount = sensitivity?.rows.filter((row) => row.aFlip).length || 0;
+  const bFlipCount = sensitivity?.rows.filter((row) => row.bFlip).length || 0;
+  const divergingSensitivityRows = sortSensitivity(
+    sensitivity?.rows.filter((row) => row.a.winner !== row.b.winner) || [],
+    'name',
+    'asc',
+  );
+  const phoneSeatRows = (divergingSensitivityRows.length
+    ? divergingSensitivityRows
+    : sortSensitivity(sensitivity?.rows.filter((row) => row.aFlip || row.bFlip) || [], 'name', 'asc'))
+    .slice(0, 3);
   const sensitivityRows = sortSensitivity(
     showAllSensitivityRows ? (sensitivity?.rows || []) : changingSensitivityRows,
     sort.key,
@@ -459,6 +474,22 @@ export default function ElectionLab({
     const nextResult = runElectionLabSensitivity(data.declared.results, nextConfig);
     applyLabState({ sensitivity: pinSensitivityRuns(nextResult, manifest.releaseId, manifest.modelVersion) });
   };
+  const applyPhoneExample = (focusRegion) => applySensitivity({
+    scope: 'GB',
+    party: 'Labour',
+    nationalSwingPoints: 4,
+    focusRegion,
+    focusMultiplier: 2,
+  });
+  const adjustPhoneSwing = (deltaPoints) => applySensitivity({
+    ...sensitivityConfig,
+    nationalSwingPoints: Math.max(-20, Math.min(20, Math.round((sensitivityConfig.nationalSwingPoints + deltaPoints) * 2) / 2)),
+  });
+  const isPhoneExampleActive = (focusRegion) => sensitivityConfig.scope === 'GB'
+    && sensitivityConfig.party === 'Labour'
+    && sensitivityConfig.nationalSwingPoints === 4
+    && sensitivityConfig.focusRegion === focusRegion
+    && sensitivityConfig.focusMultiplier === 2;
   const changeSort = (key) => setSort((current) => ({
     key,
     direction: current.key === key && current.direction === 'asc' ? 'desc' : 'asc',
@@ -483,6 +514,69 @@ export default function ElectionLab({
       )}
 
       {pinIsCurrent && <>
+        <section className="lab-phone-studio" aria-labelledby="lab-phone-studio-title">
+          <div className="lab-phone-studio-heading">
+            <div><p className="lab-eyebrow">Ready-to-run example · scenario, not forecast</p><h3 id="lab-phone-studio-title">Try a swing and see the seats</h3></div>
+            <span className="lab-phone-scope">{sensitivity?.scopeLabel}</span>
+          </div>
+          <p className="lab-note">Choose an example, then move the national swing. Run A shifts everywhere; Run B concentrates twice that change in one region and balances elsewhere when possible.</p>
+          <div className="lab-phone-examples" role="group" aria-label="Ready-to-run swing examples">
+            {PHONE_SWING_EXAMPLES.map((example) => (
+              <button
+                key={example.region}
+                type="button"
+                className="lab-phone-example"
+                aria-pressed={isPhoneExampleActive(example.region)}
+                aria-label={`Load ${example.label}: Labour plus 4 percentage points overall, with a two-times focus in ${example.region}`}
+                onClick={() => applyPhoneExample(example.region)}
+              >
+                <strong>{example.label}</strong><span>Labour +4 pp · 2× focus</span>
+              </button>
+            ))}
+          </div>
+          <div className="lab-phone-swing-control">
+            <div className="lab-phone-swing-heading">
+              <label htmlFor="lab-phone-swing">Run A national {sensitivityConfig.party} swing</label>
+              <output htmlFor="lab-phone-swing">{sensitivityConfig.nationalSwingPoints > 0 ? '+' : ''}{sensitivityConfig.nationalSwingPoints.toFixed(1)} pp</output>
+            </div>
+            <input
+              id="lab-phone-swing"
+              type="range"
+              min="-20"
+              max="20"
+              step="0.5"
+              value={sensitivityConfig.nationalSwingPoints}
+              aria-describedby="lab-phone-swing-help"
+              onChange={(event) => applySensitivity({ ...sensitivityConfig, nationalSwingPoints: Number(event.target.value) })}
+            />
+            <div className="lab-phone-stepper" aria-label="Fine tune national swing">
+              <button type="button" aria-label={`Decrease ${sensitivityConfig.party} swing by 0.5 points`} disabled={sensitivityConfig.nationalSwingPoints <= -20} onClick={() => adjustPhoneSwing(-0.5)}>−0.5 pp</button>
+              <button type="button" aria-label={`Increase ${sensitivityConfig.party} swing by 0.5 points`} disabled={sensitivityConfig.nationalSwingPoints >= 20} onClick={() => adjustPhoneSwing(0.5)}>+0.5 pp</button>
+            </div>
+          </div>
+          <p id="lab-phone-swing-help" className="lab-phone-help">Fixed 2024 votes and candidate lists. Great Britain covers 632 seats and excludes Northern Ireland. The figures are modelled scenarios, not forecasts.</p>
+          {sensitivity && <div className="lab-phone-results">
+            <p className="lab-phone-outcome" role="status" aria-live="polite" aria-label="Current scenario result">
+              At {sensitivity.nationalSwingPoints > 0 ? '+' : ''}{sensitivity.nationalSwingPoints.toFixed(1)} pp, Run A changes {aFlipCount} of {sensitivity.seatCount} seat winners; Run B changes {bFlipCount}. The runs choose different winners in {divergingSensitivityRows.length} seats. Their vote-weighted {sensitivity.party} shares {sensitivity.aggregateMatches ? 'match within model tolerance' : 'do not match within model tolerance'}.
+            </p>
+            {phoneSeatRows.length > 0 ? <>
+              <h4>{divergingSensitivityRows.length > 0 ? 'First seats where A and B disagree' : 'First seats with a changed winner'}</h4>
+              <ol className="lab-phone-seat-list" aria-label="First constituency changes from the selected scenario">
+                {phoneSeatRows.map((row) => (
+                  <li key={row.id} className="lab-phone-seat-card">
+                    <strong>{row.name}</strong>
+                    <div className="lab-phone-seat-outcomes">
+                      <span><small>2024</small>{row.before.winner}</span>
+                      <span><small>Run A</small>{row.a.winner}</span>
+                      <span><small>Run B</small>{row.b.winner}</span>
+                    </div>
+                  </li>
+                ))}
+              </ol>
+            </> : <p className="lab-note">No winner changes in this scenario. Increase the swing to explore; the full table below keeps every included seat available.</p>}
+          </div>}
+        </section>
+
         <div className="lab-pathways" role="group" aria-label="Choose an Election Lab starting point">
           <button type="button" className="lab-path-card" aria-pressed={journey === 'teach'} onClick={() => {
             setLocalJourneyStep(0);

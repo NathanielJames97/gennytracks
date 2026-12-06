@@ -301,6 +301,33 @@ test('shows Election Lab, compares the frozen 2024 results, and pins its reprodu
   replay.unmount();
 }, 15000);
 
+test('phone Lab journey changes a real outcome and reopens from its pinned share link', async () => {
+  mockFetch();
+  const { unmount } = render(<App />);
+  fireEvent.click(await screen.findByRole('tab', { name: 'Election Lab' }));
+
+  const slider = await screen.findByRole('slider', { name: 'Run A national Labour swing' });
+  expect(slider).toHaveValue('4');
+  expect(screen.getByText(/Run A changes 46 of 632 seat winners; Run B changes 46\. The runs choose different winners in 8 seats\./)).toBeInTheDocument();
+  fireEvent.change(slider, { target: { value: '6' } });
+  expect(screen.getByText(/At \+6\.0 pp, Run A changes 65 of 632 seat winners; Run B changes 65\. The runs choose different winners in 4 seats\./)).toBeInTheDocument();
+
+  await waitFor(() => expect(new URLSearchParams(window.location.search).get('view')).toBe('lab'));
+  const share = JSON.parse(new URLSearchParams(window.location.search).get('lab'));
+  expect(share.sensitivity.runs).toMatchObject({
+    A: { scope: 'GB', party: 'Labour', swingPoints: 6 },
+    B: { focusRegion: 'Yorkshire and The Humber', focusSwingPoints: 12 },
+  });
+  expect(screen.getByRole('list', { name: 'First constituency changes from the selected scenario' })).toHaveTextContent('Labour');
+
+  unmount();
+  mockFetch();
+  render(<App />);
+  expect(await screen.findByRole('slider', { name: 'Run A national Labour swing' })).toHaveValue('6');
+  expect(screen.getByText(/At \+6\.0 pp, Run A changes 65 of 632 seat winners; Run B changes 65\. The runs choose different winners in 4 seats\./)).toBeInTheDocument();
+  expect(screen.getByRole('list', { name: 'First constituency changes from the selected scenario' })).toHaveTextContent('Aberdeen South');
+}, 15000);
+
 test('switching the map mode changes the active control', async () => {
   mockFetch();
   render(<App />);
