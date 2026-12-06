@@ -99,8 +99,8 @@ export async function requireOwner(request, env) {
   if (unavailable) return { response: unavailable };
   const auth = await requireSession(request, env);
   if (auth.response) return auth;
-  if (auth.session.auth_method !== 'passkey') {
-    return { response: json({ error: 'passkey_authentication_required' }, 403) };
+  if (!['passkey', 'password'].includes(auth.session.auth_method)) {
+    return { response: json({ error: 'owner_authentication_required' }, 403) };
   }
   const owner = await env.DB.prepare('SELECT subject FROM site_owner WHERE singleton_id = 1 LIMIT 1').first();
   if (!owner) {

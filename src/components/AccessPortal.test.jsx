@@ -34,27 +34,31 @@ describe('Election Lab access screens', () => {
     expect(global.fetch.mock.calls.map(([url]) => url)).toEqual(['/api/auth/me']);
   });
 
-  it('creates an account through the passkey routes without requesting payment', async () => {
+  it('keeps public sign-up closed and signs an invited account in with its password', async () => {
     global.fetch
       .mockResolvedValueOnce(jsonResponse({ authenticated: false }))
-      .mockResolvedValueOnce(jsonResponse({ challenge: 'registration-options' }))
-      .mockResolvedValueOnce(jsonResponse({ authenticated: true }))
       .mockResolvedValueOnce(jsonResponse({
-        authenticated: true, isOwner: false, ownerSetupAvailable: true,
-        account: { subject: 'passkey-sub', email: '', name: 'Seminar tutor' },
+        authenticated: true,
+      }))
+      .mockResolvedValueOnce(jsonResponse({
+        authenticated: true, isOwner: false, accountKind: 'password',
+        account: { subject: 'password-sub', email: 'seminar@example.test', name: 'Seminar tutor' },
         pilotAccess: { status: 'none' },
       }))
-      .mockResolvedValueOnce(jsonResponse({ passkeys: [{ id: 'key-1', deviceType: 'singleDevice', createdAt: 10 }] }));
+      .mockResolvedValueOnce(jsonResponse({ passkeys: [] }));
     render(<AccessPortal onNavigate={vi.fn()} />);
-    fireEvent.click(await screen.findByText('Create a new passkey account'));
-    fireEvent.change(screen.getByLabelText('Display name'), { target: { value: 'Seminar tutor' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Create account with passkey' }));
+    expect(await screen.findByRole('button', { name: 'Sign in with email and password' })).toBeInTheDocument();
+    expect(screen.queryByText('Create a new passkey account')).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Email address'), { target: { value: 'seminar@example.test' } });
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'long-fixture-password' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in with email and password' }));
     expect(await screen.findByRole('heading', { name: 'Your account' })).toBeInTheDocument();
-    expect(await screen.findByText(/Passkeys on this account/)).toBeInTheDocument();
+    expect(await screen.findByText('seminar@example.test')).toBeInTheDocument();
     expect(global.fetch.mock.calls.map(([url]) => url)).toEqual([
-      '/api/auth/me', '/api/auth/register/options', '/api/auth/register/verify',
+      '/api/auth/me', '/api/auth/password/login',
       '/api/auth/me', '/api/account/passkeys',
     ]);
+    expect(JSON.parse(global.fetch.mock.calls[1][1].body)).toMatchObject({ email: 'seminar@example.test', password: 'long-fixture-password' });
     expect(global.fetch.mock.calls.some(([url]) => String(url).includes('checkout') || String(url).includes('payment'))).toBe(false);
   });
 

@@ -1,10 +1,10 @@
-import { randomToken } from '../../../_lib/access.js';
 import {
-  appendStateCookie, cleanDisplayName, makePasskeyRegistrationOptions,
+  appendStateCookie, makePasskeyRegistrationOptions,
   requireExistingPasskeySession, sameOriginFailure, saveChallenge,
   sanitizeTransports, webAuthnConfig, webAuthnUnavailable,
 } from '../../../_lib/passkeys.js';
 import { json, readJson } from '../../../_lib/access.js';
+import { enforceAuthRateLimit } from '../../../_lib/rate-limit.js';
 
 export async function onRequestPost({ request, env }, dependencies = {}) {
   const sameOrigin = sameOriginFailure(request);
@@ -18,28 +18,23 @@ export async function onRequestPost({ request, env }, dependencies = {}) {
   try {
     const auth = await requireExistingPasskeySession(request, env);
     if (auth.response) return auth.response;
-    let subject;
-    let displayName;
-    let purpose;
+    if (!auth.session) return json({ error: 'invitation_required', message: 'Accounts are available by invitation only.' }, 403);
+    const limited = await enforceAuthRateLimit(request, env, 'passkey-add', {
+      limit: 6, windowSeconds: 3600, discriminator: auth.session.subject,
+    });
+    if (limited) return limited;
+    let subject = auth.session.subject;
+    let displayName = auth.session.display_name || 'GennyTracks account';
+    const purpose = 'add_passkey';
     let excludeCredentials = [];
-    if (auth.session) {
-      subject = auth.session.subject;
-      displayName = auth.session.display_name || 'GennyTracks account';
-      purpose = 'add_passkey';
-      const rows = await env.DB.prepare(`
-        SELECT credential_id, transports_json FROM passkey_credentials WHERE subject = ?1
-      `).bind(subject).all();
-      excludeCredentials = (rows.results || []).map((row) => {
-        let transports = [];
-        try { transports = sanitizeTransports(JSON.parse(row.transports_json || '[]')); } catch { /* ignore old malformed metadata */ }
-        return { id: row.credential_id, transports };
-      });
-    } else {
-      displayName = cleanDisplayName(parsed.body.displayName);
-      if (!displayName) return json({ error: 'display_name_required' }, 400);
-      subject = randomToken(24);
-      purpose = 'registration';
-    }
+    const rows = await env.DB.prepare(`
+      SELECT credential_id, transports_json FROM passkey_credentials WHERE subject = ?1
+    `).bind(subject).all();
+    excludeCredentials = (rows.results || []).map((row) => {
+      let transports = [];
+      try { transports = sanitizeTransports(JSON.parse(row.transports_json || '[]')); } catch { /* ignore old malformed metadata */ }
+      return { id: row.credential_id, transports };
+    });
 
     const generate = dependencies.generateRegistrationOptions;
     const options = await makePasskeyRegistrationOptions({

@@ -1,5 +1,6 @@
 import { json, readJson, requireSession, isSameOriginWrite, sha256Hex } from '../../../_lib/access.js';
 import { createRecoveryCode, ownerSetupTokenMatches } from '../../../_lib/passkeys.js';
+import { enforceAuthRateLimit } from '../../../_lib/rate-limit.js';
 
 export async function onRequestPost({ request, env }) {
   if (!isSameOriginWrite(request)) return json({ error: 'same_origin_required' }, 403);
@@ -12,6 +13,17 @@ export async function onRequestPost({ request, env }) {
     return json({ error: 'owner_setup_unavailable' }, 503);
   }
   try {
+    const now = Math.floor(Date.now() / 1000);
+    const issuedInvite = await env.DB.prepare(`
+      SELECT s.token_hash FROM owner_invite_setup s
+      JOIN account_invites i ON i.token_hash = s.token_hash
+      WHERE i.consumed_at IS NULL AND i.expires_at > ?1 LIMIT 1
+    `).bind(now).first();
+    if (issuedInvite) return json({ error: 'owner_invite_flow_required' }, 409);
+    const limited = await enforceAuthRateLimit(request, env, 'owner-claim', {
+      limit: 5, windowSeconds: 900, discriminator: auth.session.subject,
+    });
+    if (limited) return limited;
     const passkey = await env.DB.prepare('SELECT id FROM passkey_credentials WHERE subject = ?1 LIMIT 1')
       .bind(auth.session.subject).first();
     if (!passkey) return json({ error: 'passkey_required' }, 403);
@@ -20,7 +32,6 @@ export async function onRequestPost({ request, env }) {
     if (!await ownerSetupTokenMatches(parsed.body.setupToken, env.OWNER_SETUP_TOKEN)) {
       return json({ error: 'setup_token_invalid' }, 403);
     }
-    const now = Math.floor(Date.now() / 1000);
     const recoveryCode = createRecoveryCode();
     const recoveryHash = await sha256Hex(recoveryCode);
     const results = await env.DB.batch([

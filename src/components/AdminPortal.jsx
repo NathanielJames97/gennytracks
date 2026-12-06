@@ -21,6 +21,8 @@ export default function AdminPortal({ onNavigate }) {
   const [expiresAt, setExpiresAt] = useState(() => localDateAfterDays(30));
   const [reason, setReason] = useState('');
   const [busySubject, setBusySubject] = useState('');
+  const [inviteEmail, setInviteEmail] = useState('');
+  const [inviteLink, setInviteLink] = useState('');
 
   async function loadAccounts(search = '') {
     const url = '/api/admin/accounts?q=' + encodeURIComponent(search);
@@ -91,6 +93,26 @@ export default function AdminPortal({ onNavigate }) {
     }
   }
 
+  async function createInvite(event) {
+    event.preventDefault();
+    setError(''); setInviteLink(''); setBusySubject('invite');
+    try {
+      const invite = await readJsonResponse(await fetch('/api/admin/invites', {
+        method: 'POST', credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: inviteEmail }),
+      }));
+      setInviteEmail('');
+      setInviteLink(window.location.origin + '/?view=access#invite=' + encodeURIComponent(invite.inviteCode));
+      await loadAccounts(query);
+    } catch (requestError) {
+      setError(requestError.status === 409
+        ? 'That address already has an account or an active invite.'
+        : requestError.status === 429 ? 'Too many invite requests. Wait before trying again.'
+          : 'The invitation could not be created.');
+    } finally { setBusySubject(''); }
+  }
+
   const auditRows = useMemo(() => audit.map((entry) => ({
     ...entry,
     description: entry.action === 'manual_grant' ? 'Pilot access granted' : 'Pilot access revoked',
@@ -108,8 +130,8 @@ export default function AdminPortal({ onNavigate }) {
       {phase === 'signed-out' && (
         <section className="access-card">
           <h3>Sign in required</h3>
-          <p>Sign in with the owner passkey on the access page to continue.</p>
-          <button className="access-primary" type="button" onClick={() => onNavigate('access')}>Go to passkey sign-in</button>
+          <p>Sign in with the owner’s invited email and password or passkey on the access page to continue.</p>
+          <button className="access-primary" type="button" onClick={() => onNavigate('access')}>Go to owner sign-in</button>
         </section>
       )}
       {phase === 'denied' && (
@@ -129,6 +151,18 @@ export default function AdminPortal({ onNavigate }) {
 
       {phase === 'owner' && (
         <>
+          <section className="access-card">
+            <h3>Invite a pilot account</h3>
+            <p>Enter the exact email address. This app does not send email; copy the single-use link and deliver it privately. Creating an account does not grant pilot access; grant it below when appropriate.</p>
+            <form className="admin-search" onSubmit={createInvite}>
+              <label><span>Invitee email address</span><input type="email" autoComplete="off" maxLength={254} value={inviteEmail} onChange={(event) => setInviteEmail(event.target.value)} required /></label>
+              <button className="access-secondary" type="submit" disabled={busySubject === 'invite'}>{busySubject === 'invite' ? 'Creating invite.' : 'Create seven-day invite'}</button>
+            </form>
+            {inviteLink && <div className="passkey-form">
+              <label className="invite-link-label"><span>One-time invite link — shown once</span><input readOnly value={inviteLink} onFocus={(event) => event.target.select()} /></label>
+              <button className="access-secondary" type="button" onClick={() => navigator.clipboard?.writeText(inviteLink).then(() => setError('Invite link copied; deliver it privately.')).catch(() => setError('Select and copy the invite link above.'))}>Copy invite link</button>
+            </div>}
+          </section>
           <section className="access-card">
             <h3>Find accounts</h3>
             <form className="admin-search" onSubmit={submitSearch}>
@@ -157,7 +191,7 @@ export default function AdminPortal({ onNavigate }) {
                       <td>
                         <strong>{account.name || 'Passkey account'}</strong>
                         <span className="admin-email">{account.email || 'No email linked'}</span>
-                        <span className="admin-email">{account.accountKind === 'passkey' ? `Passkey account · ${account.passkeyCount} passkey(s)` : 'Legacy account'}</span>
+                        <span className="admin-email">{account.accountKind === 'passkey' ? `Passkey account · ${account.passkeyCount} passkey(s)` : account.accountKind === 'password' ? 'Email/password account' : 'Legacy account'}</span>
                         <details className="admin-subject"><summary>Account ID</summary><code>{account.subject}</code></details>
                       </td>
                       <td>

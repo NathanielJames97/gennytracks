@@ -1,4 +1,5 @@
 import { json, readJson, randomToken, sha256Hex, SESSION_SECONDS, isSameOriginWrite } from '../../../../_lib/access.js';
+import { enforceAuthRateLimit } from '../../../../_lib/rate-limit.js';
 import {
   appendSessionCookie, challengeFromRequest, clearStateCookie, consumeChallenge,
   createRecoveryCode, createSessionToken, verifyPasskeyRegistration,
@@ -9,6 +10,8 @@ export async function onRequestPost({ request, env }, dependencies = {}) {
   if (!isSameOriginWrite(request)) return json({ error: 'same_origin_required' }, 403);
   const unavailable = webAuthnUnavailable(request, env);
   if (unavailable) return unavailable;
+  const limited = await enforceAuthRateLimit(request, env, 'owner-recovery-verify', { limit: 5, windowSeconds: 900 });
+  if (limited) return limited;
   const parsed = await readJson(request);
   if (parsed.error) return parsed.error;
   const credential = parsed.body.credential;

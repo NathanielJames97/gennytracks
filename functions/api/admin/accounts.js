@@ -12,7 +12,8 @@ export async function onRequestGet({ request, env }) {
         a.sub AS subject,
         a.email,
         a.display_name AS name,
-        a.account_kind AS accountKind,
+        CASE WHEN EXISTS (SELECT 1 FROM account_passwords pw WHERE pw.subject = a.sub) THEN 'password'
+          WHEN a.account_kind = 'passkey' THEN 'passkey' ELSE 'legacy' END AS accountKind,
         (SELECT COUNT(*) FROM passkey_credentials p WHERE p.subject = a.sub) AS passkeyCount,
         a.created_at AS createdAt,
         CASE WHEN EXISTS (

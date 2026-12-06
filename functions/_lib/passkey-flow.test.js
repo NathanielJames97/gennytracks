@@ -54,6 +54,7 @@ function makeRequest(path, { cookie = '', method = 'POST', body } = {}) {
     method,
     headers: {
       Origin: 'https://preview.example',
+      'CF-Connecting-IP': '198.51.100.101',
       ...(cookie ? { Cookie: cookie } : {}),
       ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
     },
@@ -68,16 +69,17 @@ describe('first-party passkey auth and owner authorization', () => {
   it('enrols, single-use claims owner, signs in, and denies an ordinary account admin access', async () => {
     database = new DatabaseSync(':memory:');
     database.exec('PRAGMA foreign_keys=ON');
-    for (const migration of ['0001_access.sql', '0002_private_scenarios.sql', '0003_passkeys.sql', '0004_session_auth_method.sql']) {
+    for (const migration of ['0001_access.sql', '0002_private_scenarios.sql', '0003_passkeys.sql', '0004_session_auth_method.sql', '0005_invite_password_auth.sql']) {
       database.exec(readFileSync(new URL('../../migrations/' + migration, import.meta.url), 'utf8'));
     }
     const env = {
       DB: new SQLiteD1(database),
+      AUTH_RATE_LIMIT_SECRET: 'local-test-only-rate-limit-key-32chars',
       WEBAUTHN_RP_ID: 'preview.example',
       WEBAUTHN_ORIGIN: 'https://preview.example',
       OWNER_SETUP_TOKEN: 'fixture-only-owner-setup-secret-0123456789',
     };
-    let nextCredential = 'credential-owner';
+    let nextCredential = 'credential-owner-second';
     const verifyRegistrationResponse = async (input) => {
       expect(input.expectedOrigin).toBe('https://preview.example');
       expect(input.expectedRPID).toBe('preview.example');
@@ -92,22 +94,33 @@ describe('first-party passkey auth and owner authorization', () => {
         },
       };
     };
-    const registerOptionsResponse = await registerOptions({
-      request: makeRequest('/api/auth/register/options', { body: { displayName: 'Owner Fixture' } }), env,
-    }, { generateRegistrationOptions: async () => ({ challenge: 'fixture-registration-challenge', rp: { id: 'preview.example' } }) });
-    expect(registerOptionsResponse.status).toBe(200);
-    const registrationState = cookieValue(registerOptionsResponse, 'gt_webauthn_state');
-    expect(registrationState).toBeTruthy();
-    const registrationRequest = makeRequest('/api/auth/register/verify', {
-      cookie: 'gt_webauthn_state=' + registrationState,
-      body: { credential: { id: nextCredential, response: {} } },
+    const now = Math.floor(Date.now() / 1000);
+    const ownerSubject = 'owner-subject-fixture';
+    const ownerSession = 'owner-session-fixture';
+    const memberSubject = 'member-subject-fixture';
+    const memberSession = 'member-session-fixture';
+    for (const [subject, email, displayName, credentialId, sessionToken] of [
+      [ownerSubject, 'owner@example.test', 'Owner Fixture', 'credential-owner', ownerSession],
+      [memberSubject, 'member@example.test', 'Member Fixture', 'credential-member', memberSession],
+    ]) {
+      database.prepare(`
+        INSERT INTO accounts (sub, email, display_name, picture_url, created_at, updated_at, account_kind)
+        VALUES (?1, ?2, ?3, NULL, ?4, ?4, 'passkey')
+      `).run(subject, email, displayName, now);
+      database.prepare(`
+        INSERT INTO passkey_credentials
+          (id, subject, credential_id, public_key, counter, transports_json, device_type, backed_up, created_at, last_used_at)
+        VALUES (?1, ?2, ?3, ?4, 0, '["internal"]', 'singleDevice', 0, ?5, NULL)
+      `).run('row-' + credentialId, subject, credentialId, new Uint8Array([1, 2, 3, 4]), now);
+      database.prepare(`
+        INSERT INTO sessions (token_hash, subject, created_at, expires_at, revoked_at, auth_method)
+        VALUES (?1, ?2, ?3, ?4, NULL, 'passkey')
+      `).run(await sha256Hex(sessionToken), subject, now, now + 3600);
+    }
+    const publicRegistration = await registerOptions({
+      request: makeRequest('/api/auth/register/options', { body: { displayName: 'Public Fixture' } }), env,
     });
-    const registered = await registerVerify({ request: registrationRequest, env }, { verifyRegistrationResponse });
-    expect(registered.status).toBe(201);
-    const ownerSession = cookieValue(registered, 'gt_session');
-    expect(ownerSession).toBeTruthy();
-    expect(database.prepare('SELECT public_key FROM passkey_credentials WHERE credential_id = ?1').get(nextCredential).public_key)
-      .toBeInstanceOf(Uint8Array);
+    expect(publicRegistration.status).toBe(403);
     const ownerAccount = await currentAccount({
       request: makeRequest('/api/auth/me', { cookie: 'gt_session=' + ownerSession, method: 'GET' }), env,
     });
@@ -123,10 +136,22 @@ describe('first-party passkey auth and owner authorization', () => {
       env, params: { id: ownerCredentialRow.id },
     });
     expect(lastPasskeyRemoval.status).toBe(409);
+    const addPasskeyOptions = await registerOptions({
+      request: makeRequest('/api/auth/register/options', { cookie: 'gt_session=' + ownerSession, body: {} }), env,
+    }, { generateRegistrationOptions: async () => ({ challenge: 'fixture-add-passkey-challenge', rp: { id: 'preview.example' } }) });
+    expect(addPasskeyOptions.status).toBe(200);
+    const registrationState = cookieValue(addPasskeyOptions, 'gt_webauthn_state');
+    const addedPasskey = await registerVerify({
+      request: makeRequest('/api/auth/register/verify', {
+        cookie: 'gt_session=' + ownerSession + '; gt_webauthn_state=' + registrationState,
+        body: { credential: { id: 'credential-owner-second', response: {} } },
+      }), env,
+    }, { verifyRegistrationResponse });
+    expect(addedPasskey.status).toBe(200);
     const replayedRegistration = await registerVerify({
       request: makeRequest('/api/auth/register/verify', {
-        cookie: 'gt_webauthn_state=' + registrationState,
-        body: { credential: { id: 'credential-owner', response: {} } },
+        cookie: 'gt_session=' + ownerSession + '; gt_webauthn_state=' + registrationState,
+        body: { credential: { id: 'credential-owner-second', response: {} } },
       }), env,
     }, { verifyRegistrationResponse });
     expect(replayedRegistration.status).toBe(409);
@@ -137,7 +162,7 @@ describe('first-party passkey auth and owner authorization', () => {
     });
     expect(ownerClaim.status).toBe(201);
     const recoveryCode = (await ownerClaim.json()).recoveryCode;
-    const ownerSubject = database.prepare('SELECT subject FROM site_owner WHERE singleton_id = 1').get().subject;
+    expect(database.prepare('SELECT subject FROM site_owner WHERE singleton_id = 1').get().subject).toBe(ownerSubject);
     expect(recoveryCode).toMatch(/^GT-/);
     const storedRecovery = database.prepare('SELECT code_hash FROM owner_recovery_codes WHERE singleton_id = 1').get();
     expect(storedRecovery.code_hash).toBe(await sha256Hex(recoveryCode));
@@ -149,19 +174,6 @@ describe('first-party passkey auth and owner authorization', () => {
     expect(repeatedClaim.status).toBe(409);
 
     const memberCredential = 'credential-member';
-    nextCredential = memberCredential;
-    const memberOptions = await registerOptions({
-      request: makeRequest('/api/auth/register/options', { body: { displayName: 'Member Fixture' } }), env,
-    }, { generateRegistrationOptions: async () => ({ challenge: 'member-registration-challenge', rp: { id: 'preview.example' } }) });
-    const memberState = cookieValue(memberOptions, 'gt_webauthn_state');
-    const memberRegistered = await registerVerify({
-      request: makeRequest('/api/auth/register/verify', {
-        cookie: 'gt_webauthn_state=' + memberState,
-        body: { credential: { id: memberCredential, response: {} } },
-      }), env,
-    }, { verifyRegistrationResponse });
-    expect(memberRegistered.status).toBe(201);
-    const memberSession = cookieValue(memberRegistered, 'gt_session');
     const crossAccountPasskeyRemoval = await passkeyRemove({
       request: makeRequest('/api/account/passkeys/' + ownerCredentialRow.id, { cookie: 'gt_session=' + memberSession, method: 'DELETE' }),
       env, params: { id: ownerCredentialRow.id },

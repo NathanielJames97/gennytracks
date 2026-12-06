@@ -4,12 +4,15 @@ import {
   verifyPasskeyAuthentication, webAuthnConfig, webAuthnUnavailable,
 } from '../../../_lib/passkeys.js';
 import { json, readJson, SESSION_SECONDS } from '../../../_lib/access.js';
+import { enforceAuthRateLimit } from '../../../_lib/rate-limit.js';
 
 export async function onRequestPost({ request, env }, dependencies = {}) {
   const sameOrigin = sameOriginFailure(request);
   if (sameOrigin) return sameOrigin;
   const unavailable = webAuthnUnavailable(request, env);
   if (unavailable) return unavailable;
+  const limited = await enforceAuthRateLimit(request, env, 'passkey-login-verify', { limit: 10, windowSeconds: 900 });
+  if (limited) return limited;
   const parsed = await readJson(request);
   if (parsed.error) return parsed.error;
   const credential = parsed.body.credential;
