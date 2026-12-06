@@ -730,6 +730,7 @@ export default function App() {
     <div className={[
       'App',
       tab === 'compare' ? 'comparison-app' : ['scenario', 'polling', 'backtest', 'lab'].includes(tab) ? 'scenario-app' : '',
+      tab === 'lab' ? 'lab-app' : '',
       simpleMode ? 'simple-app' : '',
     ].filter(Boolean).join(' ')}>
       <header>

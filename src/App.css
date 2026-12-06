@@ -1539,3 +1539,20 @@ button:disabled { opacity: 0.45; cursor: default; }
   .simple-app .simple-actions-menu > summary { width: 28px; }
   .simple-app .experience-toggle button { padding-inline: 5px; font-size: 9px; }
 }
+
+/* Keep the phone Lab focused on scenario inputs and its result tables. */
+@media (max-width: 860px) {
+  .App.lab-app {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-areas: 'head' 'panel';
+    width: 100%;
+    height: 100dvh;
+    min-height: 0;
+    overflow: hidden;
+  }
+  .App.lab-app > .map { display: none; }
+  .App.lab-app .panel { min-height: 0; overflow: hidden; border-top: 0; }
+  .App.lab-app .panel-body { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+}
