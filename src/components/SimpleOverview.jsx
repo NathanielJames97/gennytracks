@@ -8,6 +8,7 @@ export default function SimpleOverview({
   onSelectParty,
   onOpenSeats,
   onOpenCompare,
+  onOpenDiscovery,
 }) {
   if (!summary) return null;
 
@@ -55,6 +56,7 @@ export default function SimpleOverview({
       <div className="simple-actions">
         <button type="button" className="simple-primary-action" onClick={onOpenSeats}>Find a seat</button>
         <button type="button" className="simple-secondary-action" onClick={onOpenCompare}>Compare elections</button>
+        <button type="button" className="simple-secondary-action discover-home-action" onClick={onOpenDiscovery}>Discover election data</button>
       </div>
 
       {quickCaveat && <p className="simple-caveat">{quickCaveat}</p>}

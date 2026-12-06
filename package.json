@@ -11,11 +11,12 @@
   },
   "scripts": {
     "start": "vite",
-    "build": "npm run build:data && vite build",
+    "build": "npm run build:data && node scripts/build-research-release.mjs && vite build",
     "test": "vitest run",
     "build:data": "node --max-old-space-size=6144 scripts/build-data.mjs",
     "release:lab": "node scripts/create-election-lab-release.mjs",
     "validate:lab-release": "node scripts/validate-election-lab-release.mjs",
+    "validate:research-release": "node scripts/validate-research-release.mjs",
     "validate:data": "node scripts/validate-data.mjs",
     "brand:assets": "node scripts/generate-brand-assets.mjs",
     "polls:refresh": "node scripts/refresh-polls.mjs",

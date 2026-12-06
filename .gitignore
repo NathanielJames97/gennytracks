@@ -27,6 +27,10 @@
 # Frozen, versioned election-lab releases are intentional static assets.
 !/public/data/lab-releases/
 !/public/data/lab-releases/**
+# Content-addressed research release pointer and immutable manifests.
+!/public/data/research-release.json
+!/public/data/research-releases/
+!/public/data/research-releases/**
 /public/photos
 
 # Scratch downloads (ParseHub, studio-win32, browser installers) landed in data/

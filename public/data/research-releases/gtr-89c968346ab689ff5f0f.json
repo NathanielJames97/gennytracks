@@ -1,0 +1,291 @@
+{
+  "schemaVersion": 1,
+  "dataCatalogue": {
+    "schemaVersion": 1,
+    "updatedAt": null,
+    "sources": [
+      {
+        "id": "parliament-election-results",
+        "name": "UK Parliament Election Results",
+        "url": "https://electionresults.parliament.uk/",
+        "licence": "Open Parliament Licence v3.0",
+        "attribution": "UK Parliament",
+        "coverage": "2010–2024; includes the 2019 notional results on 2024 boundaries"
+      },
+      {
+        "id": "commons-library-2024",
+        "name": "House of Commons Library, CBP-10009",
+        "url": "https://commonslibrary.parliament.uk/research-briefings/cbp-10009/",
+        "licence": "Open Parliament Licence v3.0",
+        "attribution": "House of Commons Library",
+        "coverage": "2024 UK general election declared constituency and candidate results"
+      },
+      {
+        "id": "commons-library-2001-results",
+        "name": "House of Commons Library, CBP-8647",
+        "url": "https://commonslibrary.parliament.uk/research-briefings/cbp-8647/",
+        "licence": "Open Parliament Licence v3.0",
+        "attribution": "House of Commons Library",
+        "coverage": "2001 constituency party-group totals, electorate, valid votes and source notes"
+      },
+      {
+        "id": "ons-2010-boundaries",
+        "name": "ONS Parliamentary Constituency Boundaries, December 2019",
+        "url": "https://services1.arcgis.com/ESMARspQHYMw9BZ9/arcgis/rest/services/WPC_Dec_2019_GCB_UK_2022/FeatureServer/0",
+        "licence": "Open Government Licence v3.0; contains Ordnance Survey data",
+        "attribution": "Office for National Statistics; contains Ordnance Survey data",
+        "coverage": "650 constituencies in the 2010–2019 boundary period"
+      },
+      {
+        "id": "commons-library-2001-boundary-history",
+        "name": "House of Commons Library, RP 08/38",
+        "url": "https://researchbriefings.files.parliament.uk/documents/RP08-38/RP08-38.pdf",
+        "licence": "Open Parliament Licence v3.0",
+        "attribution": "House of Commons Library",
+        "coverage": "1997 and 2001 constituency boundary chronology"
+      },
+      {
+        "id": "ons-2001-gb-boundaries",
+        "name": "ONS Westminster Parliamentary Constituencies (2001 and 2005) Boundaries GB BFE",
+        "url": "https://www.data.gov.uk/dataset/c6f9c53b-e2ba-487f-925e-0d8e8064651a/westminster-parliamentary-constituencies-2001-and-2005-boundaries-gb-bfe",
+        "licence": "OGL v3.0 under the data.gov.uk default site terms; the dataset-specific licence field is not set",
+        "attribution": "Office for National Statistics; contains Ordnance Survey data",
+        "coverage": "641 Great Britain constituencies in the 2001 layer"
+      },
+      {
+        "id": "osni-1993-wards",
+        "name": "OSNI Open Data 50K Boundaries: Wards (1993)",
+        "url": "https://admin.opendatani.gov.uk/dataset/osni-open-data-50k-boundaries-wards-1993",
+        "licence": "LPS Open Government Data Licence",
+        "attribution": "Land and Property Services, Ordnance Survey of Northern Ireland",
+        "coverage": "582 Northern Ireland wards used to construct the 18 constituency polygons"
+      },
+      {
+        "id": "ni-1995-constituency-order",
+        "name": "Parliamentary Constituencies (Northern Ireland) Order 1995",
+        "url": "https://www.legislation.gov.uk/uksi/1995/2992/made",
+        "licence": "Open Government Licence v3.0",
+        "attribution": "The National Archives",
+        "coverage": "Statutory ward definitions for 18 Northern Ireland constituencies"
+      },
+      {
+        "id": "constructed-2001-election-boundaries",
+        "name": "Composite 2001 election constituency geography",
+        "url": "https://www.data.gov.uk/dataset/c6f9c53b-e2ba-487f-925e-0d8e8064651a/westminster-parliamentary-constituencies-2001-and-2005-boundaries-gb-bfe",
+        "licence": "Composite; component licences and limitations are recorded in the source entries",
+        "attribution": "Office for National Statistics, OSNI and The National Archives",
+        "coverage": "641 ONS Great Britain boundaries plus 18 Northern Ireland ward unions"
+      },
+      {
+        "id": "ak-2024-boundaries",
+        "name": "Automatic Knowledge 2024 constituency boundaries",
+        "url": "https://automatic-knowledge.com/",
+        "licence": "CC BY 4.0",
+        "attribution": "Automatic Knowledge",
+        "coverage": "650 constituencies on 2024 boundaries"
+      },
+      {
+        "id": "ons-census-2021",
+        "name": "ONS Census 2021",
+        "url": "https://www.ons.gov.uk/census",
+        "licence": "Open Government Licence v3.0",
+        "attribution": "Office for National Statistics",
+        "coverage": "England and Wales; MSOA counts aggregated to 2024 constituency boundaries with the ONS best-fit lookup"
+      },
+      {
+        "id": "nrs-census-2022",
+        "name": "Scotland’s Census 2022",
+        "url": "https://www.scotlandscensus.gov.uk/2022-output-area-data/",
+        "licence": "Open Government Licence v3.0",
+        "attribution": "National Records of Scotland",
+        "coverage": "Scotland; output-area counts aggregated to UK Parliamentary Constituency 2024 with the NRS OA22_UKPC24 lookup"
+      },
+      {
+        "id": "nisra-census-2021",
+        "name": "Northern Ireland Census 2021",
+        "url": "https://build.nisra.gov.uk/en/custom/data?d=PEOPLE&v=PARLCON24&v=AGE_BAND_AGG11",
+        "licence": "Open Government Licence v3.0",
+        "attribution": "Northern Ireland Statistics and Research Agency",
+        "coverage": "Northern Ireland; published Parliamentary Constituency 2024 tables aggregated from Data Zones"
+      }
+    ],
+    "boundarySets": [
+      {
+        "id": "2001",
+        "label": "2001 election boundaries",
+        "sourceId": "constructed-2001-election-boundaries",
+        "resultCodePeriod": "1997–2001 PCA identifiers",
+        "seats": 659,
+        "caveat": "This map uses 2001 geometry. The Commons Library groups 1997–2001 PCA result identifiers, but reports minor interim changes in London and South East before 2001; do not treat this geometry as exact for 1997. Northern Ireland polygons union 1993 OSNI wards using the 1995 Order, which refers to ward areas as at 1 June 1994, leaving a one-year vintage mismatch at 1:50,000 source detail."
+      },
+      {
+        "id": "2010",
+        "label": "2010–2019 constituency boundaries",
+        "sourceId": "ons-2010-boundaries",
+        "seats": 650,
+        "validFrom": "2010-05-06",
+        "validTo": "2024-07-03"
+      },
+      {
+        "id": "2024",
+        "label": "2024 constituency boundaries",
+        "sourceId": "ak-2024-boundaries",
+        "seats": 650,
+        "validFrom": "2024-07-04"
+      }
+    ]
+  },
+  "methods": {
+    "comparison": "same-boundary-comparison-v1",
+    "newsroomPack": "sourced-newsroom-pack-v1",
+    "privateStudy": "versioned-private-study-v1",
+    "electionLab": "regional-dhondt-fixed-votes-v1",
+    "electionLabSensitivity": "regional-swing-sensitivity-v1",
+    "scenario": "uniform-party-share-shift-v1",
+    "discovery": "release-seeded-discovery-v1"
+  },
+  "files": [
+    {
+      "path": "boundaries.geojson",
+      "bytes": 2176556,
+      "sha256": "0526297199e7130df61b0d3b5e591ee8f06c0176579f5b8ffe95fd21c1973eab"
+    },
+    {
+      "path": "boundaries/2001.geojson",
+      "bytes": 2742602,
+      "sha256": "ba7c38ab64075408c406e9a67fd898887bcfcc48f03ac72b5520267c39628f47"
+    },
+    {
+      "path": "boundaries/2010.geojson",
+      "bytes": 3006589,
+      "sha256": "f7532c5f0718cbc15e4bf128a3b152fbd96eb668302999cfa3137079bbdfa1af"
+    },
+    {
+      "path": "boundaries/2024.geojson",
+      "bytes": 1726260,
+      "sha256": "1c613af0d495c06f13d8469b1c890a461677b616607916674a780e3eebf9b59d"
+    },
+    {
+      "path": "constituencies.json",
+      "bytes": 1784804,
+      "sha256": "c9ae5f8ca1230a0ab2cb034ec5ba037dc6fd49406eef0c47896dae26772f810b"
+    },
+    {
+      "path": "crosswalks/2010-to-2024.json",
+      "bytes": 469807,
+      "sha256": "b6f1244ebb391b2e8740119ac81e7638e8a8724bfeebb8c739b9ecbf4a4b91ad"
+    },
+    {
+      "path": "elections.json",
+      "bytes": 4838,
+      "sha256": "16cf70e5dbe8b32ba64afef50cb361ad39a80edc28052d4f5f71df791ad5b6af"
+    },
+    {
+      "path": "elections/2001-summary.json",
+      "bytes": 5203,
+      "sha256": "c80d27c7867847de86946ca35dd690dabc3c0e46738b315d1de7cbe9fa9411c0"
+    },
+    {
+      "path": "elections/2001.json",
+      "bytes": 760521,
+      "sha256": "a9624d10efc3bcf663da9f657b23bf0572b2bfa93c1351ea81385ae6e5e34a0e"
+    },
+    {
+      "path": "elections/2010-summary.json",
+      "bytes": 33651,
+      "sha256": "6a7cdb93c2ad07d5b06d90ef5a4a2d5a12efdc199e113a93a5f2069d7d3f9261"
+    },
+    {
+      "path": "elections/2010.json",
+      "bytes": 2132356,
+      "sha256": "a068c3b4b86e78ae28bac2163b1e8c5e95663686994b373010be40f97531a398"
+    },
+    {
+      "path": "elections/2015-summary.json",
+      "bytes": 32470,
+      "sha256": "1f626a10b7aee049c53e2678a9d42e1e0317e67a8d2085ec81f487e2349197ea"
+    },
+    {
+      "path": "elections/2015.json",
+      "bytes": 2067168,
+      "sha256": "a043dd0908b56095e719420092b2251748f2b10d73e1af873a31c39b80b15b76"
+    },
+    {
+      "path": "elections/2017-summary.json",
+      "bytes": 24307,
+      "sha256": "691cd6d0ff0a179c9966da81d58c1a67a663a5271f35d96da6ac061712f311f8"
+    },
+    {
+      "path": "elections/2017.json",
+      "bytes": 1776332,
+      "sha256": "c473eaa9b28bcb774f808ee96236be8489801b6b8e42b79cb56ac2feb98b403c"
+    },
+    {
+      "path": "elections/2019-notional-2024-summary.json",
+      "bytes": 22835,
+      "sha256": "bf2d6eaec56a3e504298ab3f9bb383a3bf027264b79007ccf169d55eff590d7c"
+    },
+    {
+      "path": "elections/2019-notional-2024.json",
+      "bytes": 1781772,
+      "sha256": "fa0140caa15a991b9c8330657dd63142583f585a498444841654265f7c8469ae"
+    },
+    {
+      "path": "elections/2019-summary.json",
+      "bytes": 24037,
+      "sha256": "9c3041d2bb5490f76dee33e9af5f524a5d3bb764e409c4365fa49cd91f4ba5b3"
+    },
+    {
+      "path": "elections/2019.json",
+      "bytes": 1770459,
+      "sha256": "1dc31df3fecddecf758464c710c77d9b9547928af7f23fd947d8ab8f38eb972f"
+    },
+    {
+      "path": "elections/2024-summary.json",
+      "bytes": 40120,
+      "sha256": "78e6a7a38bdaa86b56dfbd1a10f725e87fbe991e53ebf980d862a01288c738dc"
+    },
+    {
+      "path": "elections/2024.json",
+      "bytes": 2479220,
+      "sha256": "0bc75b35c66cfc82c31d90041efaad2fb0a4970759a79fc7cc53513d5299d8e3"
+    },
+    {
+      "path": "lab-releases/v1/2019-notional-2024.json",
+      "bytes": 1781772,
+      "sha256": "fa0140caa15a991b9c8330657dd63142583f585a498444841654265f7c8469ae"
+    },
+    {
+      "path": "lab-releases/v1/2024-boundaries.geojson",
+      "bytes": 1726260,
+      "sha256": "1c613af0d495c06f13d8469b1c890a461677b616607916674a780e3eebf9b59d"
+    },
+    {
+      "path": "lab-releases/v1/2024.json",
+      "bytes": 2479220,
+      "sha256": "0bc75b35c66cfc82c31d90041efaad2fb0a4970759a79fc7cc53513d5299d8e3"
+    },
+    {
+      "path": "lab-releases/v1/manifest.json",
+      "bytes": 54726,
+      "sha256": "9413e2f429f67b4bfcbf4412f2fc4f932ba16295163b0e8cc7abfee45d96541c"
+    },
+    {
+      "path": "manifest.json",
+      "bytes": 12258,
+      "sha256": "a554a72e1624494034c6be8098fbd20ccb6789cb724ccf36aa4590e80f31ac0d"
+    },
+    {
+      "path": "parties.json",
+      "bytes": 36364,
+      "sha256": "94a4d6cb32316f9a16c128d3fc08feb14f9bca1f8115b8b0a74ad43c6a1ff99f"
+    },
+    {
+      "path": "polls.json",
+      "bytes": 22009,
+      "sha256": "716d7b4a8e11a4430683888841e6558b18d7f96142fcf36cf7b17f76629e5f4f"
+    }
+  ],
+  "contentHash": "89c968346ab689ff5f0f0657608b554995005fa7423afcd4e02de09715fdaf26",
+  "releaseId": "gtr-89c968346ab689ff5f0f"
+}

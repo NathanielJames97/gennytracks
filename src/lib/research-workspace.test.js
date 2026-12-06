@@ -32,6 +32,7 @@ describe('research workspace selection and source pack', () => {
       sourceCatalog: [{ id: 'commons', name: 'Commons Library', url: 'https://example.test/results', license: 'OGL', attribution: 'Source attribution.' }],
       pollingProvider: { name: 'BritPolls', sourceUrl: 'https://example.test/polling', license: 'CC BY 4.0', updatedAt: '2024-06-05', coverage: 'Selected GB polls.', averagePolicy: 'Equal weighting.' },
       manifest: { schemaVersion: 1, updatedAt: '2026-10-09' },
+      researchRelease: { releaseId: 'gtr-test-release', contentHash: 'a'.repeat(64) },
       replayUrl: 'https://example.test/?view=compare&compareSeats=1,2',
     });
     const markdown = newsroomPackToMarkdown(pack);
@@ -47,7 +48,9 @@ describe('research workspace selection and source pack', () => {
     expect(markdown).toContain('votes divided by valid votes');
     expect(markdown).toMatch(/exact/i);
     expect(markdown).toContain('https://example.test/?view=compare&compareSeats=1,2');
-    expect(markdown).toContain('does not publish an immutable content hash');
+    expect(markdown).toContain('data release: gtr-test-release');
+    expect(markdown).toContain('content hash: ' + 'a'.repeat(64));
+    expect(markdown).toContain('Pinned methods:');
   });
 
   test('does not convert an unlinked or MRP observation into local polling context', () => {

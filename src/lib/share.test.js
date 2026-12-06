@@ -46,6 +46,15 @@ describe('scenario sharing and exports', () => {
     expect(new URLSearchParams(window.location.search).get('unrelated')).toBe('1');
   });
 
+  test('pins the active data release and UTC Discovery round date in the replay URL', () => {
+    window.history.replaceState({}, '', '/gennytracks/?unrelated=1');
+    writeShareState({ election: '2024', view: 'discovery', dataReleaseId: 'gtr-abc123', discoveryDate: '2024-07-04' });
+    expect(readShareState()).toMatchObject({
+      election: '2024', view: 'discovery', dataRelease: 'gtr-abc123', discoveryDate: '2024-07-04',
+    });
+    expect(new URLSearchParams(window.location.search).get('unrelated')).toBe('1');
+  });
+
   test('round-trips legacy single-party swing and method/eligibility fields', () => {
     window.history.replaceState({}, '', '/gennytracks/?unrelated=1');
     writeShareState({

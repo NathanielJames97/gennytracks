@@ -7,7 +7,7 @@ import { num, pct, pp, pctAdaptive } from '../lib/analysis';
  * Detail panel for one seat: the winner, the full result table, and any
  * contextual note carried over from the Wikipedia source.
  */
-export default function SeatPanel({ seat, election, onClose, scenarioSeat = null, simple = false }) {
+export default function SeatPanel({ seat, election, onClose, onOpenDiscovery = () => {}, scenarioSeat = null, simple = false }) {
   const [showAll, setShowAll] = useState(false);
 
   const candidates = useMemo(() => seat?.candidates ?? [], [seat]);
@@ -116,6 +116,7 @@ export default function SeatPanel({ seat, election, onClose, scenarioSeat = null
       </button>
 
       <h2>{seat.name}</h2>
+      <button type="button" className="link seat-discovery-link" onClick={onOpenDiscovery}>Explore this seat in Discovery</button>
       <p className="meta">
         {seat.region}
         {seat.type ? ` · ${seat.type} seat` : ''}

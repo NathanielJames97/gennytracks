@@ -1,7 +1,8 @@
 import { canonicalPartyName } from './parties.mjs';
 import { SCENARIO_METHOD_VERSION, simulateUniformSwing } from './scenario.js';
+import { RESEARCH_METHODS } from './research-methods.mjs';
 
-export const ELECTION_LAB_SENSITIVITY_VERSION = 'regional-swing-sensitivity-v1';
+export const ELECTION_LAB_SENSITIVITY_VERSION = RESEARCH_METHODS.electionLabSensitivity;
 export const ELECTION_LAB_SENSITIVITY_TOLERANCE = 1e-8;
 export const ELECTION_LAB_SENSITIVITY_ASSUMPTIONS = [
   'The published 2024 candidate slate, constituency boundaries, and valid-vote weights stay fixed.',

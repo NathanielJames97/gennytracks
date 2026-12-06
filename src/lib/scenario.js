@@ -1,6 +1,7 @@
 import { canonicalPartyName } from './parties.mjs';
+import { RESEARCH_METHODS } from './research-methods.mjs';
 
-export const SCENARIO_METHOD_VERSION = 'uniform-party-share-shift-v1';
+export const SCENARIO_METHOD_VERSION = RESEARCH_METHODS.scenario;
 export const SCENARIO_ELIGIBILITY_POLICY = 'declared-slate';
 
 const PARTY_COLOURS = {

@@ -1,3 +1,5 @@
+import { RESEARCH_METHODS } from './research-methods.mjs';
+
 const text = (value) => value === null || value === undefined || value === '' ? 'Not reported' : String(value);
 const margin = (seat) => Number.isFinite(seat?.majority) ? `${Math.round(seat.majority).toLocaleString('en-GB')} votes` : 'Not reported';
 const turnout = (seat) => Number.isFinite(seat?.turnout) ? `${(seat.turnout * 100).toFixed(1)}%` : 'Not reported';
@@ -20,7 +22,7 @@ export function removeResearchPlace(selectedIds = [], id) {
   return selectedIds.filter((value) => value !== id);
 }
 
-export function makeNewsroomPack({ question = '', caption = '', altText = '', pairs = [], election, comparison, polls = [], pollingProvider = null, pollingUpdatedAt = null, sourceCatalog = [], manifest = null, replayUrl = '' }) {
+export function makeNewsroomPack({ question = '', caption = '', altText = '', pairs = [], election, comparison, polls = [], pollingProvider = null, pollingUpdatedAt = null, sourceCatalog = [], manifest = null, researchRelease = null, replayUrl = '' }) {
   const sources = [election, comparison].filter(Boolean).map((item) => ({
     ...(() => {
       const source = sourceCatalog.find((row) => row.id === item.sourceId) || {};
@@ -61,7 +63,14 @@ export function makeNewsroomPack({ question = '', caption = '', altText = '', pa
     catalogue: {
       schemaVersion: manifest?.schemaVersion ?? null,
       updatedAt: manifest?.updatedAt ?? null,
-      immutableFileHash: manifest?.releaseId || manifest?.contentHash || null,
+      releaseId: researchRelease?.releaseId || null,
+      contentHash: researchRelease?.contentHash || null,
+    },
+    methods: {
+      comparison: RESEARCH_METHODS.comparison,
+      newsroomPack: RESEARCH_METHODS.newsroomPack,
+      scenario: RESEARCH_METHODS.scenario,
+      electionLab: RESEARCH_METHODS.electionLab,
     },
     pollingProvider: pollingProvider ? {
       name: pollingProvider.name || null,
@@ -107,8 +116,9 @@ export function newsroomPackToMarkdown(pack) {
   const pollingProvider = pack.pollingProvider
     ? `Archive: ${pack.pollingProvider.name || 'Provider not reported'}; updated ${text(pack.pollingProvider.updatedAt)}${pack.pollingProvider.sourceUrl ? `; [provider](${pack.pollingProvider.sourceUrl})` : ''}${pack.pollingProvider.datasetUrl ? `; [dataset](${pack.pollingProvider.datasetUrl})` : ''}${pack.pollingProvider.license ? `; licence: ${pack.pollingProvider.license}` : ''}${pack.pollingProvider.attribution ? `; attribution: ${pack.pollingProvider.attribution}` : ''}\n\nCoverage: ${text(pack.pollingProvider.coverage)}\n\nMethod: ${text(pack.pollingProvider.methodology)}`
     : 'Polling archive provider metadata unavailable.';
-  const release = `Catalogue schema: ${text(pack.catalogue.schemaVersion)}; updated: ${text(pack.catalogue.updatedAt)}; immutable global data hash: ${text(pack.catalogue.immutableFileHash)}.`;
-  return `# ${pack.title}\n\n## Story draft\n\n**Question:** ${pack.question || 'Add the reporting question.'}\n\n**Caption:** ${pack.caption || 'Add a chart caption.'}\n\n**Chart alternative text:** ${pack.altText || 'Describe the main comparison for readers who cannot see the chart.'}\n\n## Scope and method\n\n${pack.scope} ${pack.method}\n\n## Selected constituencies\n\n| Constituency (code) | Baseline winner party | Baseline candidate | Baseline winning-party votes / valid votes | Baseline winner share | Selected winner party | Selected candidate | Selected winning-party votes / valid votes | Selected winner share | Winner changed | Baseline margin | Selected margin | Baseline turnout | Selected turnout |\n| --- | --- | --- | ---: | ---: | --- | --- | ---: | ---: | --- | ---: | ---: | ---: | ---: |\n${rows || '| No places selected | | | | | | | | | | | | | |'}\n\n## Election sources and boundaries\n\n${sources || '- Source metadata unavailable.'}\n\n## Polling context\n\n${pack.pollingNote}\n\n${pollingProvider}\n\n${polls}\n\n## Reproducibility\n\nExact interface-state replay URL: ${pack.replayUrl || 'Share the comparison view from the app.'}\n\n${release} The URL pins selected election IDs, the boundary-aware comparison, and selected places; it does not bundle election data files. The current global catalogue does not publish an immutable content hash, so a later site data update may change the replayed values.\n`;
+  const release = `Catalogue schema: ${text(pack.catalogue.schemaVersion)}; data release: ${text(pack.catalogue.releaseId)}; content hash: ${text(pack.catalogue.contentHash)}; catalogue updated: ${text(pack.catalogue.updatedAt)}.`;
+  const methods = Object.entries(pack.methods || {}).map(([key, value]) => `- ${key}: ${value}`).join('\n');
+  return `# ${pack.title}\n\n## Story draft\n\n**Question:** ${pack.question || 'Add the reporting question.'}\n\n**Caption:** ${pack.caption || 'Add a chart caption.'}\n\n**Chart alternative text:** ${pack.altText || 'Describe the main comparison for readers who cannot see the chart.'}\n\n## Scope and method\n\n${pack.scope} ${pack.method}\n\n## Selected constituencies\n\n| Constituency (code) | Baseline winner party | Baseline candidate | Baseline winning-party votes / valid votes | Baseline winner share | Selected winner party | Selected candidate | Selected winning-party votes / valid votes | Selected winner share | Winner changed | Baseline margin | Selected margin | Baseline turnout | Selected turnout |\n| --- | --- | --- | ---: | ---: | --- | --- | ---: | ---: | --- | ---: | ---: | ---: | ---: |\n${rows || '| No places selected | | | | | | | | | | | | | |'}\n\n## Election sources and boundaries\n\n${sources || '- Source metadata unavailable.'}\n\n## Polling context\n\n${pack.pollingNote}\n\n${pollingProvider}\n\n${polls}\n\n## Reproducibility\n\nExact interface-state replay URL: ${pack.replayUrl || 'Share the comparison view from the app.'}\n\n${release}\n\nPinned methods:\n${methods || '- Method identifiers unavailable.'}\n\nThe replay URL pins the selected election IDs, method assumptions and places. This release manifest records SHA-256 hashes of every released data file. The current static deployment serves its active release; if an older release is no longer present, the app will identify the mismatch instead of claiming to replay old values.\n`;
 }
 
 export function downloadNewsroomPack(pack) {

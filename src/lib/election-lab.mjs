@@ -1,7 +1,8 @@
 import { canonicalPartyName } from './parties.mjs';
+import { RESEARCH_METHODS } from './research-methods.mjs';
 
 export const ELECTION_LAB_RELEASE_ID = 'gennytracks-election-lab-v1';
-export const ELECTION_LAB_MODEL_VERSION = 'regional-dhondt-fixed-votes-v1';
+export const ELECTION_LAB_MODEL_VERSION = RESEARCH_METHODS.electionLab;
 
 export const ELECTION_LAB_ASSUMPTIONS = [
   '2024 candidate vote totals are held fixed and summed into regional party lists.',

@@ -6,7 +6,7 @@ import { addResearchPlace, downloadNewsroomPack, removeResearchPlace, selectRese
 
 export default function ComparePanel({ election, seats, comparison, comparisonSeats, model, pairs,
   filters, onFilters, onSelectSeat, error, boundaries, comparisonBoundaries, boundarySets = [], sources = [],
-  selectedPlaceIds = [], onSelectedPlaceIdsChange = () => {}, polls = [], pollingData = null, manifest = null }) {
+  selectedPlaceIds = [], onSelectedPlaceIdsChange = () => {}, polls = [], pollingData = null, manifest = null, researchRelease = null }) {
   const [showAllParties, setShowAllParties] = useState(false);
   const [page, setPage] = useState(0);
   const [placeSearch, setPlaceSearch] = useState('');
@@ -31,7 +31,7 @@ export default function ComparePanel({ election, seats, comparison, comparisonSe
   const update = (patch) => onFilters({ ...filters, ...patch });
   const newsroomPack = () => makeNewsroomPack({
     question: storyQuestion, caption: storyCaption, altText: storyAltText, pairs: selectedPairs,
-    election, comparison, polls, pollingProvider: pollingData?.provider, pollingUpdatedAt: pollingData?.updatedAt, sourceCatalog: sources, manifest,
+    election, comparison, polls, pollingProvider: pollingData?.provider, pollingUpdatedAt: pollingData?.updatedAt, sourceCatalog: sources, manifest, researchRelease,
     replayUrl: typeof window === 'undefined' ? '' : window.location.href,
   });
   const exportPng = async () => {

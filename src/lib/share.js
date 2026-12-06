@@ -4,6 +4,7 @@ const SHARE_KEYS = [
   'election', 'mode', 'party', 'region', 'seat', 'view', 'compare', 'q', 'swingParty',
   'swing', 'projection', 'scenario', 'scenarioMethod', 'scenarioEligibility',
   'compareArea', 'compareChanges', 'compareQuery', 'compareSort', 'compareCompatible', 'compareSeats', 'lab',
+  'dataRelease', 'discoveryDate',
 ];
 
 export function readShareState() {
@@ -62,6 +63,8 @@ export function writeShareState(state) {
     projection: state.projection ? '1' : null,
     scenario: state.scenario ? JSON.stringify(state.scenario) : null,
     lab: state.lab ? JSON.stringify(state.lab) : null,
+    dataRelease: state.dataReleaseId,
+    discoveryDate: state.view === 'discovery' ? state.discoveryDate : null,
     scenarioMethod: state.scenarioMethod ?? state.scenario?.methodVersion,
     scenarioEligibility: state.scenarioEligibility ?? state.scenario?.eligibilityPolicy,
   };

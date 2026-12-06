@@ -113,6 +113,8 @@ const LAB_DECLARED = JSON.parse(readFileSync(join(LAB_RELEASE_DIR, '2024.json'),
 const LAB_NOTIONAL = JSON.parse(readFileSync(join(LAB_RELEASE_DIR, '2019-notional-2024.json'), 'utf8'));
 const LAB_GEOMETRY = JSON.parse(readFileSync(join(LAB_RELEASE_DIR, '2024-boundaries.geojson'), 'utf8'));
 const POLL_ARCHIVE = JSON.parse(readFileSync(join(process.cwd(), 'public', 'data', 'polls.json'), 'utf8'));
+const RESEARCH_RELEASE_POINTER = JSON.parse(readFileSync(join(process.cwd(), 'public', 'data', 'research-release.json'), 'utf8'));
+const RESEARCH_RELEASE_MANIFEST = JSON.parse(readFileSync(join(process.cwd(), 'public', 'data', RESEARCH_RELEASE_POINTER.manifestPath), 'utf8'));
 
 function mockFetch({ seats = [SEAT] } = {}) {
   global.fetch = vi.fn((url) => {
@@ -121,6 +123,8 @@ function mockFetch({ seats = [SEAT] } = {}) {
         : url.includes('lab-releases/v1/2019-notional-2024.json') ? LAB_NOTIONAL
           : url.includes('lab-releases/v1/2024-boundaries.geojson') ? LAB_GEOMETRY
             : url.includes('polls.json') ? POLL_ARCHIVE
+            : url.includes('research-release.json') ? RESEARCH_RELEASE_POINTER
+              : url.includes(RESEARCH_RELEASE_POINTER.manifestPath) ? RESEARCH_RELEASE_MANIFEST
             : url.includes('manifest.json') ? MANIFEST
       : url.includes('2024-summary.json') ? SUMMARY
         : url.includes('2024.geojson') ? BOUNDARIES
@@ -141,6 +145,15 @@ function mockPublicDataFiles() {
     } catch {
       return Promise.resolve({ ok: false, status: 404, statusText: 'Not Found' });
     }
+  });
+}
+
+function readBlobAsText(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(reader.error || new Error('Blob could not be read'));
+    reader.readAsText(blob);
   });
 }
 
@@ -173,7 +186,7 @@ test('starts with a focused simple app and supports the election-to-seat journey
   await screen.findByRole('heading', { name: '2024 general election' });
   expect(screen.getByRole('button', { name: 'Simple' })).toHaveAttribute('aria-pressed', 'true');
   expect(screen.getByLabelText('Colour map by')).toBeInTheDocument();
-  fireEvent.click(screen.getByText('More tools'));
+  fireEvent.click(screen.getByText(/More tools/));
   expect(screen.getByRole('tab', { name: 'Scenario' })).toBeInTheDocument();
   fireEvent.click(screen.getByRole('tab', { name: 'Scenario' }));
   expect(screen.getByRole('heading', { name: 'Scenario builder' })).toBeInTheDocument();
@@ -205,6 +218,95 @@ test('opens shared analysis views in Simple when Simple was remembered', async (
   expect(screen.getByRole('button', { name: 'Simple' })).toHaveAttribute('aria-pressed', 'true');
   expect(window.localStorage.getItem('gennytracks-experience')).toBe('simple');
 });
+
+test('opens a release-pinned real-data Discovery round, shares and replays it, then compares its seats', async () => {
+  window.localStorage.removeItem('gennytracks-experience');
+  mockPublicDataFiles();
+  const first = render(<App />);
+  await screen.findByRole('button', { name: 'Discover election data' });
+  fireEvent.click(screen.getByRole('button', { name: 'Discover election data' }));
+  await screen.findByRole('heading', { name: 'Explore election evidence' });
+  const challenge = within(screen.getByRole('region', { name: 'A real 2024 result' }));
+  const firstQuestion = await screen.findByText(/Which constituency had the (smallest reported winning majority|highest reported turnout) in 2024\?/);
+  const originalOptions = challenge.getAllByRole('radio').map((input) => input.value);
+  expect(originalOptions).toHaveLength(3);
+  await waitFor(() => {
+    const params = new URLSearchParams(window.location.search);
+    expect(params.get('dataRelease')).toBe(RESEARCH_RELEASE_POINTER.releaseId);
+    expect(params.get('discoveryDate')).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  });
+  const replayUrl = window.location.pathname + window.location.search;
+  first.unmount();
+  window.history.replaceState({}, '', replayUrl);
+  mockPublicDataFiles();
+  render(<App />);
+  await screen.findByRole('heading', { name: 'Explore election evidence' });
+  await screen.findByText(firstQuestion.textContent);
+  const replayChallenge = within(screen.getByRole('region', { name: 'A real 2024 result' }));
+  expect(replayChallenge.getAllByRole('radio').map((input) => input.value)).toEqual(originalOptions);
+  fireEvent.click(replayChallenge.getAllByRole('radio')[0]);
+  fireEvent.click(screen.getByRole('button', { name: 'Reveal the source result' }));
+  expect(await screen.findByText(/The published answer|Your answer is right/)).toBeInTheDocument();
+  expect(screen.getByRole('table', { name: /Published 2024 values for all three choices/ })).toBeInTheDocument();
+  const selectedSeatName = replayChallenge.getAllByRole('radio')[0].closest('label').querySelector('strong').textContent;
+  fireEvent.click(replayChallenge.getByRole('button', { name: `Open ${selectedSeatName}` }));
+  await screen.findByRole('heading', { name: selectedSeatName });
+  fireEvent.click(screen.getByRole('button', { name: 'Explore this seat in Discovery' }));
+  await screen.findByRole('heading', { name: 'Explore election evidence' });
+  fireEvent.click(screen.getByText(/More tools/));
+  fireEvent.click(screen.getByRole('tab', { name: 'Discover data' }));
+  await screen.findByRole('heading', { name: 'Explore election evidence' });
+  fireEvent.click(screen.getByText(/Replay a past round on this device/));
+  const savedRound = screen.getByRole('button', { name: /Which constituency had the .* in 2024\?/ });
+  fireEvent.click(savedRound);
+  fireEvent.click(screen.getByRole('button', { name: 'Compare these three seats' }));
+  await screen.findByRole('heading', { name: /2024.*versus.*2019 notional/i });
+  expect(new URLSearchParams(window.location.search).get('view')).toBe('compare');
+  expect(new URLSearchParams(window.location.search).get('dataRelease')).toBe(RESEARCH_RELEASE_POINTER.releaseId);
+  expect(new URLSearchParams(window.location.search).get('compareSeats').split(',')).toHaveLength(3);
+  const storyExport = await screen.findByRole('button', { name: 'Download sourced story pack' });
+  expect(storyExport).toBeEnabled();
+  const previousCreateObjectURL = Object.getOwnPropertyDescriptor(URL, 'createObjectURL');
+  const previousRevokeObjectURL = Object.getOwnPropertyDescriptor(URL, 'revokeObjectURL');
+  let capturedDownload = null;
+  Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: vi.fn((blob) => { capturedDownload = blob; return 'blob:gennytracks-test'; }) });
+  Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: vi.fn() });
+  const linkClick = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+  fireEvent.click(storyExport);
+  const storyMarkdown = await readBlobAsText(capturedDownload);
+  expect(storyMarkdown).toContain(`data release: ${RESEARCH_RELEASE_POINTER.releaseId}`);
+  expect(storyMarkdown).toContain('Open Parliament Licence v3.0');
+  expect(storyMarkdown).toContain('replay URL');
+  fireEvent.click(screen.getByText('More tools'));
+  fireEvent.click(screen.getByRole('tab', { name: 'Discover data' }));
+  await screen.findByRole('heading', { name: 'Explore election evidence' });
+  const trail = within(screen.getByRole('region', { name: /Trace one result across a boundary-matched comparison/ }));
+  const hullStep = within(trail.getByRole('group', { name: /Step 1.*Predict/ }));
+  fireEvent.click(hullStep.getByRole('radio', { name: /Kingston upon Hull West and Haltemprice/ }));
+  fireEvent.click(trail.getByRole('button', { name: 'Check the 2019-to-2024 evidence' }));
+  expect(trail.getByText(/Kingston upon Hull West and Haltemprice changed winner party: Conservative.*Labour/)).toBeInTheDocument();
+  fireEvent.click(trail.getByRole('button', { name: 'Kingston upon Hull West and Haltemprice' }));
+  await screen.findByRole('heading', { name: 'Kingston upon Hull West and Haltemprice' });
+  fireEvent.click(screen.getByRole('button', { name: 'Explore this seat in Discovery' }));
+  await screen.findByRole('heading', { name: 'Explore election evidence' });
+  const resumedTrail = within(screen.getByRole('region', { name: /Trace one result across a boundary-matched comparison/ }));
+  const regionalStep = within(resumedTrail.getByRole('group', { name: /Step 2.*Look beyond East Yorkshire/ }));
+  fireEvent.click(regionalStep.getAllByRole('radio')[0]);
+  fireEvent.click(resumedTrail.getByRole('button', { name: 'Reveal the published margins' }));
+  expect(resumedTrail.getByRole('table', { name: /Real 2024 declared margins/ })).toBeInTheDocument();
+  fireEvent.click(resumedTrail.getByRole('button', { name: 'Export sourced trail findings CSV' }));
+  const findingsCsv = await readBlobAsText(capturedDownload);
+  expect(findingsCsv).toContain(RESEARCH_RELEASE_POINTER.releaseId);
+  expect(findingsCsv).toContain('Open Parliament Licence v3.0');
+  linkClick.mockRestore();
+  if (previousCreateObjectURL) Object.defineProperty(URL, 'createObjectURL', previousCreateObjectURL); else delete URL.createObjectURL;
+  if (previousRevokeObjectURL) Object.defineProperty(URL, 'revokeObjectURL', previousRevokeObjectURL); else delete URL.revokeObjectURL;
+  fireEvent.click(resumedTrail.getByRole('button', { name: 'Compare the Hull change with your other area' }));
+  await screen.findByRole('heading', { name: /2024.*versus.*2019 notional/i });
+  expect(new URLSearchParams(window.location.search).get('compareSeats').split(',')).toHaveLength(2);
+  fireEvent.click(screen.getByRole('tab', { name: 'Election Lab' }));
+  expect(await screen.findByRole('heading', { name: /2024 FPTP and a regional list counterfactual/ })).toBeInTheDocument();
+}, 30000);
 
 test('shows Election Lab, compares the frozen 2024 results, and pins its reproducible share state', async () => {
   mockFetch();
