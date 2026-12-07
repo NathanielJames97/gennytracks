@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { CLASSROOM_DISCOVERY_METHOD, classroomAssignmentUrl, classroomWorksheetMarkdown, makeClassroomExercise } from '../lib/discovery';
+import { CLASSROOM_DISCOVERY_METHOD, CLASSROOM_SESSION_METHOD, classroomAssignmentUrl, classroomWorksheetMarkdown, makeClassroomExercise } from '../lib/discovery';
 
 const number = (value) => Number.isFinite(value) ? new Intl.NumberFormat('en-GB').format(value) : 'Not reported';
 const percent = (value) => Number.isFinite(value) ? `${(value * 100).toFixed(1)}%` : 'Not reported';
@@ -17,25 +17,32 @@ function downloadText(filename, content) {
 }
 
 export default function TeachingStudio({ seats = [], date, releaseId, releaseHash = '', source, onOpenSeat, onCompare }) {
+  const initialParams = typeof window === 'undefined' ? new URLSearchParams() : new URLSearchParams(window.location.search);
   const [scope, setScope] = useState(() => {
-    const value = typeof window === 'undefined' ? '' : new URLSearchParams(window.location.search).get('classScope');
+    const value = initialParams.get('classScope');
     return ['UK', 'GB', 'England', 'Scotland', 'Wales', 'Northern Ireland'].includes(value) ? value : 'UK';
   });
   const [metricId, setMetricId] = useState(() => {
-    const value = typeof window === 'undefined' ? '' : new URLSearchParams(window.location.search).get('classMetric');
+    const value = initialParams.get('classMetric');
     return ['smallest-majority', 'largest-majority', 'highest-turnout'].includes(value) ? value : 'smallest-majority';
   });
+  const [lessonTitle, setLessonTitle] = useState(() => initialParams.get('classTitle')?.slice(0, 160) || 'Election evidence seminar');
+  const [learningObjective, setLearningObjective] = useState(() => initialParams.get('classObjective')?.slice(0, 500)
+    || 'Use released constituency data to compare a stated measure, its units and the limits of the evidence.');
   const [choice, setChoice] = useState('');
   const [revealed, setRevealed] = useState(false);
   const [reflection, setReflection] = useState('');
   const [status, setStatus] = useState('');
   const [assignmentHref, setAssignmentHref] = useState('');
-  const pinnedMethod = typeof window === 'undefined' ? '' : new URLSearchParams(window.location.search).get('classMethod') || '';
-  const methodMismatch = Boolean(pinnedMethod && pinnedMethod !== CLASSROOM_DISCOVERY_METHOD);
+  const pinnedMethod = initialParams.get('classMethod') || '';
+  const pinnedSessionMethod = initialParams.get('classSessionMethod') || '';
+  const methodMismatch = Boolean((pinnedMethod && pinnedMethod !== CLASSROOM_DISCOVERY_METHOD)
+    || (pinnedSessionMethod && pinnedSessionMethod !== CLASSROOM_SESSION_METHOD));
   const exercise = useMemo(() => {
     if (methodMismatch) return null;
     try { return makeClassroomExercise(seats, date, releaseId, { scope, metricId }); } catch { return null; }
   }, [seats, date, releaseId, scope, metricId, methodMismatch]);
+  const packReady = Boolean(exercise && lessonTitle.trim() && learningObjective.trim());
 
   useEffect(() => {
     setChoice('');
@@ -46,7 +53,7 @@ export default function TeachingStudio({ seats = [], date, releaseId, releaseHas
   const selected = exercise?.options.find((option) => option.id === choice);
   const answer = exercise?.options.find((option) => option.id === exercise.answerId);
   const releasePinned = Boolean(releaseId && /^[a-f0-9]{64}$/.test(releaseHash));
-  const link = () => classroomAssignmentUrl(window.location.href, { date, releaseId, releaseHash, scope, metricId });
+  const link = () => classroomAssignmentUrl(window.location.href, { date, releaseId, releaseHash, scope, metricId, lessonTitle, learningObjective });
 
   const copyAssignment = async () => {
     let assignmentUrl;
@@ -63,7 +70,7 @@ export default function TeachingStudio({ seats = [], date, releaseId, releaseHas
 
   const downloadWorksheet = (answerKey) => {
     if (!exercise) return;
-    const content = classroomWorksheetMarkdown(exercise, { releaseHash, answerKey });
+    const content = classroomWorksheetMarkdown(exercise, { releaseHash, answerKey, lessonTitle, learningObjective });
     downloadText(answerKey ? 'gennytracks-lecturer-guide.md' : 'gennytracks-student-worksheet.md', content);
     setStatus(answerKey ? 'Lecturer guide downloaded separately from the student worksheet.' : 'Student worksheet downloaded without the answer key.');
   };
@@ -103,20 +110,25 @@ export default function TeachingStudio({ seats = [], date, releaseId, releaseHas
             </select>
           </label>
         </div>
-        <p className="note">The exercise date is {date}; its options are seeded by date, release, geography and question. UK includes Northern Ireland; GB excludes it. This is an open evidence exercise, not a secure assessment.</p>
+        <label>Seminar title<input maxLength={160} value={lessonTitle} onChange={(event) => setLessonTitle(event.target.value)} placeholder="Election evidence seminar" /></label>
+        <label>Learning objective<textarea rows="2" maxLength={500} value={learningObjective} onChange={(event) => setLearningObjective(event.target.value)} /></label>
+        <p className="note">The exported student worksheet and lecturer answer guide each include a 50-minute sequence. The exercise date is {date}; its options are seeded by date, release, geography and question. UK includes Northern Ireland; GB excludes it.</p>
         <div className="teaching-actions">
-          <button type="button" className="primary-action" onClick={copyAssignment} disabled={!exercise || !releasePinned}>Copy student assignment link</button>
-          <button type="button" className="secondary-action" onClick={() => downloadWorksheet(false)} disabled={!exercise || !releasePinned}>Download student worksheet</button>
-          <button type="button" className="secondary-action" onClick={() => downloadWorksheet(true)} disabled={!exercise || !releasePinned}>Download lecturer guide and answer key</button>
+          <button type="button" className="primary-action" onClick={copyAssignment} disabled={!packReady || !releasePinned}>Copy student assignment link</button>
+          <button type="button" className="secondary-action" onClick={() => downloadWorksheet(false)} disabled={!packReady || !releasePinned}>Download 50-minute student worksheet</button>
+          <button type="button" className="secondary-action" onClick={() => downloadWorksheet(true)} disabled={!packReady || !releasePinned}>Download lecturer guide and answer key</button>
         </div>
+        {!lessonTitle.trim() || !learningObjective.trim() ? <p className="hint" role="status">Add a seminar title and learning objective to create the pinned class pack.</p> : null}
       </details>
 
       {!exercise ? <p className="hint" role="status">{methodMismatch
-        ? `This assignment pins method ${pinnedMethod}, which this build cannot replay. No replacement result is calculated.`
+        ? `This assignment pins a classroom method this build cannot replay (${pinnedMethod || pinnedSessionMethod}). No replacement exercise is calculated.`
         : 'This release does not have three distinct, reportable values for this question and geography. Choose another scope or question; no missing values are treated as zero.'}</p> : <>
         <div className="teaching-task">
           <p className="eyebrow">Student task · {scope === 'UK' ? 'UK including Northern Ireland' : scope === 'GB' ? 'GB only' : scope}</p>
-          <h4>{exercise.prompt}</h4>
+          <h4>{lessonTitle}</h4>
+          <p className="note"><strong>Learning objective:</strong> {learningObjective}</p>
+          <h5>{exercise.prompt}</h5>
           <p className="note">This three-seat sample represents {exercise.coverage.includedCountries.join(', ')}{exercise.coverage.excludedCountries.length ? `; eligible nations not represented in this round: ${exercise.coverage.excludedCountries.join(', ')}` : ''}.</p>
           <fieldset className="discovery-options" disabled={revealed}>
             <legend className="sr-only">Choose a constituency before revealing the evidence</legend>

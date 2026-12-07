@@ -3,6 +3,7 @@ import { RESEARCH_METHODS } from './research-methods.mjs';
 export const DISCOVERY_HISTORY_KEY = 'gennytracks-discovery-history-v1';
 export const DISCOVERY_TRAIL_KEY = 'gennytracks-discovery-trail-v1';
 export const CLASSROOM_DISCOVERY_METHOD = RESEARCH_METHODS.classroom;
+export const CLASSROOM_SESSION_METHOD = 'classroom-seminar-sequence-50m-v1';
 export const DISCOVERY_SOURCE = Object.freeze({
   label: 'House of Commons Library, CBP-10009',
   url: 'https://commonslibrary.parliament.uk/research-briefings/cbp-10009/',
@@ -220,31 +221,55 @@ export function makeClassroomExercise(seats, date, releaseId, { scope = 'UK', me
   };
 }
 
-export function classroomWorksheetMarkdown(exercise, { releaseHash = '', answerKey = false } = {}) {
+export function classroomWorksheetMarkdown(exercise, {
+  releaseHash = '', answerKey = false, lessonTitle = 'Election evidence seminar', learningObjective = '',
+} = {}) {
   if (!exercise) return '';
+  const plainText = (value, fallback, maximum) => String(value ?? '').replace(/[\r\n\u0000-\u001f]+/g, ' ').trim().slice(0, maximum) || fallback;
+  const title = plainText(lessonTitle, 'Election evidence seminar', 160);
+  const objective = plainText(learningObjective, 'Use released constituency data to compare a stated measure, its units and the limits of the evidence.', 500);
   const options = exercise.options.map((option) => `- ${option.name} (${option.country}; ${option.id})`).join('\n');
   const evidence = exercise.options.map((option) => `| ${option.name} | ${option.country} | ${option.valueLabel} | ${Number.isSafeInteger(option.electorate) ? option.electorate.toLocaleString('en-GB') : 'Not reported'} | ${Number.isSafeInteger(option.validVotes) ? option.validVotes.toLocaleString('en-GB') : 'Not reported'} |`).join('\n');
   const key = exercise.options.find((option) => option.id === exercise.answerId);
-  return `# ${answerKey ? 'Lecturer guide' : 'Student worksheet'}: Election evidence investigation\n\n## Question\n\n${exercise.prompt}\n\n## Choices\n\n${options}\n\n## Student tasks\n\n1. Choose one constituency and write down your answer before opening the evidence.\n2. Explain what the measure counts and name its unit. For turnout, identify the electorate denominator.\n3. Open at least two seats in GennyTracks and compare the published evidence. Note one limitation of this comparison.\n4. Write one sentence that distinguishes an observed result from a modelled or hypothetical scenario.\n\n${answerKey ? `## Lecturer answer and evidence\n\n**Answer:** ${key?.name || 'Not available'} (${key?.id || 'Not reported'}), ${key?.valueLabel || 'Not reported'}.\n\n${exercise.explanation}\n\n| Constituency | Nation | Measure | Electorate denominator | Valid votes context |\n| --- | --- | --- | ---: | ---: |\n${evidence}\n\n` : ''}## Method and source\n\n${exercise.missingPolicy}\n\nSource: [${exercise.source.label}](${exercise.source.url}), ${exercise.source.licence}. Result type: ${exercise.resultType}; election: 2024; boundaries: ${exercise.boundarySetId}.\n\nData release: ${exercise.releaseId}${releaseHash ? `; content SHA-256: ${releaseHash}` : '; content hash unavailable in this deployment'}. Exercise method: ${exercise.methodVersion}. Scope: ${exercise.scope === 'UK' ? 'UK, including Northern Ireland' : exercise.scope === 'GB' ? 'Great Britain; Northern Ireland is excluded' : exercise.scope}. This exercise is evidence discovery, not a forecast.\n`;
+  const schedule = [
+    ['0–5 min', 'Make a prediction', 'Choose one of the three constituencies and record your answer before looking up the values.'],
+    ['5–15 min', 'Read the measure', 'Identify the unit and, for turnout, the electorate denominator. Compare all three released rows.'],
+    ['15–30 min', 'Inspect places', 'Open two or more named constituencies in GennyTracks; note one similarity and one difference.'],
+    ['30–40 min', 'Test an explanation', 'Explain why the measure alone does not establish a cause or a wider political trend.'],
+    ['40–50 min', 'Write an evidence note', 'State the observed value, source, geography and one limitation in a short paragraph.'],
+  ].map(([time, activity, task]) => `| ${time} | ${activity} | ${task} |`).join('\n');
+  const header = `# ${answerKey ? 'Lecturer guide' : 'Student worksheet'}: ${title}\n\n**Duration:** 50 minutes  \n**Learning objective:** ${objective}\n\n## Session sequence\n\n| Time | Activity | Task |\n| --- | --- | --- |\n${schedule}\n\n## Investigation question\n\n${exercise.prompt}\n\n## Constituencies in this exercise\n\n${options}\n\n`;
+  const studentTasks = `## Student tasks\n\n1. Make and record a prediction before inspecting the values.\n2. For each constituency, record the reported measure and explain its unit. For turnout, name the electorate denominator.\n3. Compare at least two named places in GennyTracks and describe one difference without claiming it caused the result.\n4. Write an evidence note with the value, source, geography and one limitation. Separate the declared 2024 result from any modelled or hypothetical scenario.\n\n`;
+  const lecturer = answerKey ? `## Lecturer preparation and discussion guide\n\n- Open the pinned student link before class and confirm that the same three released constituencies load.\n- Ask students to state the measure and denominator before discussing why the places differ.\n- Keep descriptive evidence separate from causal explanations; the exercise does not identify why a result occurred.\n- Check that students distinguish declared 2024 results from the 2019 notional model and from hypothetical Lab scenarios.\n\n## Lecturer answer and evidence\n\n**Answer:** ${key?.name || 'Not available'} (${key?.id || 'Not reported'}), ${key?.valueLabel || 'Not reported'}.\n\n${exercise.explanation}\n\n| Constituency | Nation | Measure | Electorate denominator | Valid votes context |\n| --- | --- | --- | ---: | ---: |\n${evidence}\n\n` : '';
+  return `${header}${studentTasks}${lecturer}## Method and source\n\n${exercise.missingPolicy}\n\nSource: [${exercise.source.label}](${exercise.source.url}), ${exercise.source.licence}. Result type: ${exercise.resultType}; election: 2024; boundaries: ${exercise.boundarySetId}.\n\nData release: ${exercise.releaseId}${releaseHash ? `; content SHA-256: ${releaseHash}` : '; content hash unavailable in this deployment'}. Exercise method: ${exercise.methodVersion}; seminar sequence: ${CLASSROOM_SESSION_METHOD}. Scope: ${exercise.scope === 'UK' ? 'UK, including Northern Ireland' : exercise.scope === 'GB' ? 'Great Britain; Northern Ireland is excluded' : exercise.scope}. This is an evidence exercise, not a forecast.\n`;
 }
 
-export function classroomAssignmentUrl(href, { date, releaseId, releaseHash = '', scope = 'UK', metricId = 'smallest-majority' }) {
+export function classroomAssignmentUrl(href, {
+  date, releaseId, releaseHash = '', scope = 'UK', metricId = 'smallest-majority',
+  lessonTitle = 'Election evidence seminar', learningObjective = 'Use released constituency data to compare a stated measure, its units and the limits of the evidence.',
+}) {
   const allowedScopes = ['UK', 'GB', ...UK_NATIONS];
   const allowedMetrics = ['smallest-majority', 'largest-majority', 'highest-turnout'];
+  const safeTitle = String(lessonTitle || '').trim();
+  const safeObjective = String(learningObjective || '').trim();
   if (!allowedScopes.includes(scope) || !allowedMetrics.includes(metricId)
     || !/^\d{4}-\d{2}-\d{2}$/.test(String(date || ''))
     || new Date(`${date}T00:00:00Z`).toISOString().slice(0, 10) !== date
-    || typeof releaseId !== 'string' || !releaseId || !/^[a-f0-9]{64}$/.test(releaseHash)) {
+    || typeof releaseId !== 'string' || !releaseId || !/^[a-f0-9]{64}$/.test(releaseHash)
+    || !safeTitle || safeTitle.length > 160 || !safeObjective || safeObjective.length > 500) {
     throw new Error('A valid date, scope, method, and complete data release pin are required for an assignment link.');
   }
   const url = new URL(href);
-  ['scenario', 'lab', 'swing', 'swingParty', 'projection', 'compare', 'compareSeats', 'compareArea', 'compareChanges', 'compareQuery', 'compareSort', 'compareCompatible', 'seat', 'party', 'region', 'q', 'researchDraft', 'storyDraft'].forEach((key) => url.searchParams.delete(key));
+  ['scenario', 'lab', 'swing', 'swingParty', 'projection', 'compare', 'compareSeats', 'compareArea', 'compareChanges', 'compareQuery', 'compareSort', 'compareCompatible', 'seat', 'party', 'region', 'q', 'researchDraft', 'storyDraft', 'classTitle', 'classObjective', 'classSessionMethod'].forEach((key) => url.searchParams.delete(key));
   url.searchParams.set('view', 'discovery');
   url.searchParams.set('election', '2024');
   url.searchParams.set('discoveryDate', date);
   url.searchParams.set('classScope', scope);
   url.searchParams.set('classMetric', metricId);
   url.searchParams.set('classMethod', CLASSROOM_DISCOVERY_METHOD);
+  url.searchParams.set('classTitle', safeTitle);
+  url.searchParams.set('classObjective', safeObjective);
+  url.searchParams.set('classSessionMethod', CLASSROOM_SESSION_METHOD);
   url.searchParams.set('dataRelease', releaseId);
   url.searchParams.set('dataHash', releaseHash);
   return url.toString();
