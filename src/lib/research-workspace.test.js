@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'vitest';
 import { addResearchPlace, makeNewsroomPack, newsroomPackToMarkdown, removeResearchPlace, selectResearchPairs } from './research-workspace';
 
-const pair = (id, changed = false, marginValue = null) => ({
-  current: { id, gss: `E${id}`, name: `Seat ${id}`, partyGroup: 'Labour', majority: marginValue, turnout: .61, winnerVotes: 120, validVotes: 300, winnerShare: .4, candidates: [{ name: 'A. Candidate', partyGroup: 'Labour' }] },
+const pair = (id, changed = false, marginValue = null, country = 'England') => ({
+  current: { id, gss: `E${id}`, name: `Seat ${id}`, country, partyGroup: 'Labour', majority: marginValue, turnout: .61, winnerVotes: 120, validVotes: 300, winnerShare: .4, candidates: [{ name: 'A. Candidate', partyGroup: 'Labour' }] },
   previous: { id, name: `Seat ${id}`, partyGroup: 'Conservative', majority: 40, turnout: .58, winnerVotes: 140, validVotes: 350, winnerShare: .4 },
   changed,
 });
@@ -28,7 +28,7 @@ describe('research workspace selection and source pack', () => {
     }];
     const pack = makeNewsroomPack({
       question: 'What changed?', caption: 'Two seats change hands.', altText: 'Table of two seats.',
-      pairs: [pair('1', true, null), pair('2', false, 12)], election, comparison, polls,
+      pairs: [pair('1', true, null, 'England'), pair('2', false, 12, 'Northern Ireland')], election, comparison, polls,
       sourceCatalog: [{ id: 'commons', name: 'Commons Library', url: 'https://example.test/results', license: 'OGL', attribution: 'Source attribution.' }],
       pollingProvider: { name: 'BritPolls', sourceUrl: 'https://example.test/polling', license: 'CC BY 4.0', updatedAt: '2024-06-05', coverage: 'Selected GB polls.', averagePolicy: 'Equal weighting.' },
       manifest: { schemaVersion: 1, updatedAt: '2026-10-09' },
@@ -50,6 +50,15 @@ describe('research workspace selection and source pack', () => {
     expect(markdown).toContain('https://example.test/?view=compare&compareSeats=1,2');
     expect(markdown).toContain('data release: gtr-test-release');
     expect(markdown).toContain('content hash: ' + 'a'.repeat(64));
+    expect(markdown).toContain('Constituency (nation; code)');
+    expect(markdown).toContain('(Northern Ireland; E2)');
+    expect(markdown).toContain('selected nations: England, Northern Ireland');
+    expect(pack.coverage).toMatchObject({
+      selectedNations: ['England', 'Northern Ireland'],
+      northernIrelandIncluded: true,
+      gbOnlyPollingExcludesNorthernIreland: true,
+    });
+    expect(pack.pollingNote).toContain('Northern Ireland');
     expect(markdown).toContain('Pinned methods:');
   });
 

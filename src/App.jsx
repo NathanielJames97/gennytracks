@@ -218,6 +218,8 @@ export default function App() {
   const [routeState] = useState(readShareState);
   const [discoveryDate, setDiscoveryDate] = useState(routeState.discoveryDate || new Date().toISOString().slice(0, 10));
   const [pinnedDataReleaseId, setPinnedDataReleaseId] = useState(routeState.dataRelease || null);
+  const [pinnedDataReleaseHash, setPinnedDataReleaseHash] = useState(routeState.dataHash || null);
+  const [storyDraft, setStoryDraft] = useState({ question: '', caption: '', altText: '' });
   const [simpleMode, setSimpleMode] = useState(initialSimpleMode);
   const [requestedElectionId, setRequestedElectionId] = useState(routeState.election || '2024');
   const { manifest, election, electionId, seats, summary, boundaries, status, error } = useDataset(requestedElectionId);
@@ -232,6 +234,7 @@ export default function App() {
   const accountTab = tab === 'access' || tab === 'admin';
   const activeReleasePointer = useDataFile('research-release.json');
   const activeDataReleaseId = activeReleasePointer.data?.releaseId || null;
+  const activeDataReleaseHash = activeReleasePointer.data?.contentHash || null;
   const researchReleaseFile = useDataFile(tab === 'compare' ? activeReleasePointer.data?.manifestPath || null : null);
   const discovery2024File = useDataFile(tab === 'discovery' ? 'elections/2024.json' : null);
   const discoveryNotionalFile = useDataFile(tab === 'discovery' ? 'elections/2019-notional-2024.json' : null);
@@ -240,7 +243,8 @@ export default function App() {
   const discoveryNotionalResults = discoveryNotionalFile.data;
   const discoveryStatus = discovery2024File.status === 'error' || discoveryNotionalFile.status === 'error' || activeReleasePointer.status === 'error' ? 'error'
     : discovery2024File.status === 'ready' && discoveryNotionalFile.status === 'ready' && activeDataReleaseId ? 'ready' : 'loading';
-  const pinnedReleaseMismatch = Boolean(pinnedDataReleaseId && activeDataReleaseId && pinnedDataReleaseId !== activeDataReleaseId);
+  const pinnedReleaseMismatch = Boolean((pinnedDataReleaseId && activeDataReleaseId && pinnedDataReleaseId !== activeDataReleaseId)
+    || (pinnedDataReleaseHash && activeDataReleaseHash && pinnedDataReleaseHash !== activeDataReleaseHash));
   const releaseSensitiveTab = ['compare', 'discovery', 'lab', 'scenario', 'backtest'].includes(tab);
   const [labState, setLabState] = useState(() => routeState.lab || {
     releaseId: ELECTION_LAB_RELEASE_ID,
@@ -487,7 +491,8 @@ export default function App() {
 
   useEffect(() => {
     if (!pinnedDataReleaseId && activeDataReleaseId) setPinnedDataReleaseId(activeDataReleaseId);
-  }, [pinnedDataReleaseId, activeDataReleaseId]);
+    if (!pinnedDataReleaseHash && activeDataReleaseHash) setPinnedDataReleaseHash(activeDataReleaseHash);
+  }, [pinnedDataReleaseId, activeDataReleaseId, pinnedDataReleaseHash, activeDataReleaseHash]);
 
   useEffect(() => {
     const shareState = {
@@ -501,11 +506,12 @@ export default function App() {
       scenario: tab === 'scenario' || projection ? scenario : null,
       lab: tab === 'lab' ? labState : null,
       dataReleaseId: pinnedDataReleaseId || activeDataReleaseId,
+      dataReleaseHash: pinnedDataReleaseHash || activeDataReleaseHash,
       discoveryDate: tab === 'discovery' ? discoveryDate : null,
       projection: projectionAvailable, comparisonFilters: tab === 'compare' ? comparisonFilters : null,
     };
     writeShareState(privateLabState ? redactPrivateScenarioFromShare(shareState, true) : shareState);
-  }, [electionId, requestedElectionId, mode, partyFilter, regionFilter, selectedId, tab, compareId, query, scenario, projectionAvailable, comparisonFilters, compatibleComparisonsOnly, compareSelectedIds, labState, privateLabState, pinnedDataReleaseId, activeDataReleaseId, discoveryDate]);
+  }, [electionId, requestedElectionId, mode, partyFilter, regionFilter, selectedId, tab, compareId, query, scenario, projectionAvailable, comparisonFilters, compatibleComparisonsOnly, compareSelectedIds, labState, privateLabState, pinnedDataReleaseId, activeDataReleaseId, pinnedDataReleaseHash, activeDataReleaseHash, discoveryDate]);
 
   /**
    * The map's metric lives on the boundary feature properties, while the seat
@@ -680,6 +686,34 @@ export default function App() {
     setProjection(false);
     setTab('lab');
   };
+  const openPrivateSave = (row) => {
+    const saved = row?.state || row;
+    if (!saved || typeof saved !== 'object') return;
+    setPrivateLabState(true);
+    if (saved.view === 'compare') {
+      setRequestedElectionId(saved.election || '2024');
+      setCompareId(saved.compare || '2019-notional-2024');
+      setCompareSelectedIds(Array.isArray(saved.compareSeats) ? saved.compareSeats.slice(0, 5) : []);
+      setStoryDraft(saved.researchDraft || { question: '', caption: '', altText: '' });
+      setPinnedDataReleaseId(saved.dataRelease || null);
+      setPinnedDataReleaseHash(saved.dataHash || null);
+      setComparisonFilters({ ...DEFAULT_COMPARISON_FILTERS, changesOnly: false });
+      setComparisonDetailsOpen(true);
+      setTab('compare');
+      return;
+    }
+    if (saved.view === 'lab') {
+      setLabState(saved.lab || saved);
+      setPinnedDataReleaseId(saved.dataRelease || pinnedDataReleaseId);
+      setPinnedDataReleaseHash(saved.dataHash || pinnedDataReleaseHash);
+      setTab('lab');
+      return;
+    }
+    if (saved.view === 'scenario') {
+      setScenario(saved.scenario);
+      setTab('scenario');
+    }
+  };
 
   const censusPanel = <CensusOverview summary={summary} seats={listSeats} />;
   const correlatePanel = <Correlate
@@ -747,8 +781,8 @@ export default function App() {
       }}
     />
     <PrivateScenarioLibrary
-      currentState={labState}
-      onOpen={(savedState) => { setPrivateLabState(true); setLabState(savedState); setTab('lab'); }}
+      currentState={{ view: 'lab', lab: labState, dataRelease: pinnedDataReleaseId || activeDataReleaseId, dataHash: pinnedDataReleaseHash || activeDataReleaseHash }}
+      onOpen={openPrivateSave}
       onMarkPrivate={() => setPrivateLabState(true)}
       onMakePublic={() => {
         setPrivateLabState(false);
@@ -972,8 +1006,8 @@ export default function App() {
           ) : pinnedReleaseMismatch && releaseSensitiveTab ? (
             <section className="release-pin-warning" role="alert">
               <h2>This replay uses another data release</h2>
-              <p>The link pins {pinnedDataReleaseId}, while this deployment serves {activeDataReleaseId}. I have paused this analysis so newer inputs are not presented as the saved result.</p>
-              <button type="button" className="primary-action" onClick={() => setPinnedDataReleaseId(activeDataReleaseId)}>Open with the active data release</button>
+              <p>The link pins {pinnedDataReleaseId || 'a saved release'}{pinnedDataReleaseHash ? ` (${pinnedDataReleaseHash.slice(0, 12)}…)` : ''}, while this deployment serves {activeDataReleaseId} ({activeDataReleaseHash?.slice(0, 12) || 'hash not reported'}…). I have paused this analysis so newer inputs are not presented as the saved result.</p>
+              <button type="button" className="primary-action" onClick={() => { setPinnedDataReleaseId(activeDataReleaseId); setPinnedDataReleaseHash(activeDataReleaseHash); }}>Open with the active data release</button>
             </section>
           ) : <>
           {tab === 'overview' && (
@@ -1071,6 +1105,7 @@ export default function App() {
                     boundaries={boundaries} comparisonBoundaries={comparisonBoundaries}
                     boundarySets={manifest?.boundarySets || []} sources={manifest?.sources || []}
                     selectedPlaceIds={compareSelectedIds} onSelectedPlaceIdsChange={setCompareSelectedIds} polls={pollsFile.data?.polls || []} pollingData={pollsFile.data} manifest={manifest} researchRelease={researchReleaseFile.data}
+                    storyDraft={storyDraft} onStoryDraftChange={setStoryDraft} onOpenPrivateSave={openPrivateSave} onMarkPrivate={() => setPrivateLabState(true)}
                     error={comparisonError}
                     onSelectSeat={(seat, selectedElectionId = electionId) => {
                       setRequestedElectionId(selectedElectionId);
@@ -1095,6 +1130,7 @@ export default function App() {
                   boundaries={boundaries} comparisonBoundaries={comparisonBoundaries}
                   boundarySets={manifest?.boundarySets || []} sources={manifest?.sources || []}
                   selectedPlaceIds={compareSelectedIds} onSelectedPlaceIdsChange={setCompareSelectedIds} polls={pollsFile.data?.polls || []} pollingData={pollsFile.data} manifest={manifest} researchRelease={researchReleaseFile.data}
+                  storyDraft={storyDraft} onStoryDraftChange={setStoryDraft} onOpenPrivateSave={openPrivateSave} onMarkPrivate={() => setPrivateLabState(true)}
                   error={comparisonError}
                   onSelectSeat={(seat, selectedElectionId = electionId) => {
                     setRequestedElectionId(selectedElectionId);

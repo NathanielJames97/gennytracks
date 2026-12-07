@@ -27,6 +27,8 @@ const metrics = Object.freeze({
   },
 });
 
+const UK_NATIONS = Object.freeze(['England', 'Scotland', 'Wales', 'Northern Ireland']);
+
 function stableHash(value) {
   let hash = 2166136261;
   for (const character of String(value)) {
@@ -37,23 +39,33 @@ function stableHash(value) {
 }
 
 function validSeat(seat, metric) {
-  return Boolean(seat?.id && seat?.name && metric.getValue(seat) !== null
+  return Boolean(seat?.id && seat?.name && seat?.boundarySetId === '2024'
+    && UK_NATIONS.includes(seat.country) && metric.getValue(seat) !== null
     && seat.isNotional !== true && seat.resultType !== 'notional');
 }
 
-function selectDistinctOptions(seats, metric, seed, count = 3) {
-  const ordered = seats.filter((seat) => validSeat(seat, metric))
-    .map((seat) => ({ seat, value: metric.getValue(seat), order: stableHash(`${seed}|${seat.id}`) }))
-    .sort((a, b) => a.order - b.order || String(a.seat.id).localeCompare(String(b.seat.id)));
+function selectCrossNationOptions(seats, metric, seed) {
+  const pools = UK_NATIONS.map((country) => ({
+    country,
+    options: (seats || []).filter((seat) => seat.country === country && validSeat(seat, metric))
+      .map((seat) => ({ seat, value: metric.getValue(seat), order: stableHash(`${seed}|${country}|${seat.id}`) }))
+      .sort((a, b) => a.order - b.order || String(a.seat.id).localeCompare(String(b.seat.id))),
+  })).filter((pool) => pool.options.length);
+  if (pools.length < 3) return [];
+
   const chosen = [];
-  const seenValues = new Set();
-  for (const candidate of ordered) {
-    if (seenValues.has(candidate.value)) continue;
-    chosen.push(candidate);
-    seenValues.add(candidate.value);
-    if (chosen.length === count) break;
+  function chooseNation(index) {
+    if (index === pools.length) return true;
+    for (const candidate of pools[index].options) {
+      if (chosen.some((row) => row.value === candidate.value)) continue;
+      chosen.push(candidate);
+      if (chooseNation(index + 1)) return true;
+      chosen.pop();
+    }
+    return false;
   }
-  return chosen;
+
+  return chooseNation(0) ? chosen : [];
 }
 
 function challengeOption(row, metric) {
@@ -63,6 +75,7 @@ function challengeOption(row, metric) {
     name: seat.name,
     country: seat.country || null,
     region: seat.region || null,
+    boundarySetId: seat.boundarySetId || null,
     party: seat.partyGroup || seat.party || null,
     majority: Number.isFinite(seat.majority) ? seat.majority : null,
     turnout: Number.isFinite(seat.turnout) ? seat.turnout : null,
@@ -75,8 +88,8 @@ function challengeOption(row, metric) {
 }
 
 /**
- * Build a deterministic public-data quiz round. The UTC date and immutable
- * release ID seed the options; rounds are never predictions or polling.
+ * Build a deterministic national quiz round from declared 2024 results.
+ * Each option comes from a different UK nation with a reported, unique value.
  */
 export function makeDiscoveryChallenge(seats, date, releaseId) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date || ''))) throw new Error('A UTC challenge date is required.');
@@ -84,14 +97,17 @@ export function makeDiscoveryChallenge(seats, date, releaseId) {
   if (!releaseId || typeof releaseId !== 'string') throw new Error('A pinned data release ID is required.');
   const day = Math.floor(Date.parse(`${date}T00:00:00Z`) / 86400000);
   const metric = metrics[Math.abs(day) % 2 === 0 ? 'smallestMajority' : 'highestTurnout'];
-  const rows = selectDistinctOptions(seats || [], metric, `${releaseId}|${date}|${metric.id}`);
-  if (rows.length !== 3) return null;
+  const rows = selectCrossNationOptions(seats || [], metric, `${releaseId}|${date}|${metric.id}`);
+  if (rows.length < 3) return null;
   const answer = [...rows].sort((a, b) => metric.compare(a.value, b.value))[0];
   const options = rows.map((row) => challengeOption(row, metric));
+  const includedCountries = options.map((option) => option.country);
+  const excludedCountries = UK_NATIONS.filter((country) => !includedCountries.includes(country));
+  const metricLabel = metric.id === 'smallest-majority' ? 'smallest reported winning majority' : 'highest reported turnout';
   return {
     schemaVersion: 1,
-    methodVersion: 'release-seeded-discovery-v1',
-    id: `${releaseId}:${date}:${metric.id}`,
+    methodVersion: 'release-seeded-national-discovery-v2',
+    id: `${releaseId}:${date}:${metric.id}:national`,
     date,
     releaseId,
     electionId: '2024',
@@ -99,11 +115,17 @@ export function makeDiscoveryChallenge(seats, date, releaseId) {
     boundarySetId: '2024',
     source: DISCOVERY_SOURCE,
     metricId: metric.id,
-    prompt: metric.prompt,
+    prompt: `Which constituency had the ${metricLabel} among these ${options.length} seats, one from each represented UK nation?`,
+    coverage: {
+      geography: 'UK Westminster constituency results',
+      countries: includedCountries,
+      excludedCountries,
+      fullUkNationCoverage: excludedCountries.length === 0,
+    },
     options,
     answerId: answer.seat.id,
     explanation: metric.explanation(answer.seat),
-    missingPolicy: 'Seats missing the requested published value are skipped, not assigned zero.',
+    missingPolicy: 'Seats missing the requested published value, outside the 2024 boundary set, or from a nation without eligible data are skipped, not assigned zero.',
   };
 }
 

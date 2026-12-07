@@ -1,36 +1,9 @@
 import {
   isSameOriginWrite, json, randomToken, readJson, requirePilotAccess,
 } from '../../_lib/access.js';
-
-const STATE_KEYS = new Set([
-  'election', 'mode', 'party', 'region', 'seat', 'view', 'compare', 'q',
-  'swingParty', 'swing', 'projection', 'scenario', 'scenarioMethod',
-  'scenarioEligibility', 'compareArea', 'compareChanges', 'compareQuery',
-  'compareSort', 'compareCompatible', 'lab',
-]);
+import { releasePin, validSavedState } from '../../_lib/private-scenario-state.js';
 const MAX_STATE_BYTES = 16000;
 const MAX_SAVED_PER_ACCOUNT = 50;
-
-function validSavedState(state) {
-  if (!state || typeof state !== 'object' || Array.isArray(state)) return false;
-  if (Object.keys(state).some((key) => !STATE_KEYS.has(key))) return false;
-  if (!['scenario', 'lab'].includes(state.view)) return false;
-  if (state.election !== undefined && typeof state.election !== 'string') return false;
-  if (state.view === 'lab') {
-    return Boolean(state.lab && typeof state.lab === 'object'
-      && typeof state.lab.releaseId === 'string'
-      && typeof state.lab.modelVersion === 'string'
-      && typeof state.lab.assumptionSetId === 'string');
-  }
-  return Boolean(state.scenario && typeof state.scenario === 'object'
-    && typeof state.scenario.method === 'string');
-}
-
-function releasePin(state) {
-  return state.view === 'lab'
-    ? state.lab.releaseId + '/' + state.lab.modelVersion + '/' + state.lab.assumptionSetId
-    : String(state.scenario.methodVersion || state.scenario.method);
-}
 
 export async function onRequestGet({ request, env }) {
   const auth = await requirePilotAccess(request, env);

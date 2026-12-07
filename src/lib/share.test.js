@@ -46,6 +46,22 @@ describe('scenario sharing and exports', () => {
     expect(new URLSearchParams(window.location.search).get('unrelated')).toBe('1');
   });
 
+  test('pins compare replays to the release hash without serializing private reporting text', () => {
+    window.history.replaceState({}, '', '/gennytracks/');
+    const privateQuestion = 'Unpublished reporting lead';
+    writeShareState({
+      election: '2024', view: 'compare', compare: '2019-notional-2024',
+      compareSeats: ['E0001', 'S14000001'], dataReleaseId: 'gtr-example', dataReleaseHash: 'a'.repeat(64),
+      researchDraft: { question: privateQuestion, caption: 'Private caption' },
+    });
+    expect(readShareState()).toMatchObject({
+      election: '2024', view: 'compare', compare: '2019-notional-2024',
+      dataRelease: 'gtr-example', dataHash: 'a'.repeat(64), compareSeats: ['E0001', 'S14000001'],
+    });
+    expect(window.location.href).not.toContain(privateQuestion);
+    expect(window.location.href).not.toContain('Private caption');
+  });
+
   test('pins the active data release and UTC Discovery round date in the replay URL', () => {
     window.history.replaceState({}, '', '/gennytracks/?unrelated=1');
     writeShareState({ election: '2024', view: 'discovery', dataReleaseId: 'gtr-abc123', discoveryDate: '2024-07-04' });

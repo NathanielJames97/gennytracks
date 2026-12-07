@@ -3,19 +3,32 @@ import { num, pct, pp } from '../lib/analysis';
 import { COMPARISON_SORTS, comparisonAreas, downloadComparisonCsv } from '../lib/comparison';
 import { downloadComparisonPng } from '../lib/comparison-png';
 import { addResearchPlace, downloadNewsroomPack, removeResearchPlace, selectResearchPairs, makeNewsroomPack } from '../lib/research-workspace';
+import { RESEARCH_METHODS } from '../lib/research-methods.mjs';
+import PrivateScenarioLibrary from './PrivateScenarioLibrary';
 
 export default function ComparePanel({ election, seats, comparison, comparisonSeats, model, pairs,
   filters, onFilters, onSelectSeat, error, boundaries, comparisonBoundaries, boundarySets = [], sources = [],
-  selectedPlaceIds = [], onSelectedPlaceIdsChange = () => {}, polls = [], pollingData = null, manifest = null, researchRelease = null }) {
+  selectedPlaceIds = [], onSelectedPlaceIdsChange = () => {}, polls = [], pollingData = null, manifest = null, researchRelease = null,
+  storyDraft = {}, onStoryDraftChange = () => {}, onOpenPrivateSave = () => {}, onMarkPrivate = () => {} }) {
   const [showAllParties, setShowAllParties] = useState(false);
   const [page, setPage] = useState(0);
   const [placeSearch, setPlaceSearch] = useState('');
-  const [storyQuestion, setStoryQuestion] = useState('');
-  const [storyCaption, setStoryCaption] = useState('');
-  const [storyAltText, setStoryAltText] = useState('');
+  const [replayMessage, setReplayMessage] = useState('');
   const [exportingPng, setExportingPng] = useState(false);
   const [pngExportStatus, setPngExportStatus] = useState('');
   const selectedPairs = useMemo(() => selectResearchPairs(model?.pairs || [], selectedPlaceIds), [model?.pairs, selectedPlaceIds]);
+  const storyQuestion = storyDraft.question || '';
+  const storyCaption = storyDraft.caption || '';
+  const storyAltText = storyDraft.altText || '';
+  const updateStoryDraft = (key, value) => onStoryDraftChange({ ...storyDraft, [key]: value });
+  const privateStudyState = {
+    view: 'compare', election: election?.id, compare: comparison?.id,
+    compareSeats: selectedPairs.map(({ current }) => current.id),
+    dataRelease: researchRelease?.releaseId || null,
+    dataHash: researchRelease?.contentHash || null,
+    methodVersion: RESEARCH_METHODS.comparison,
+    researchDraft: { question: storyQuestion, caption: storyCaption, altText: storyAltText },
+  };
   const placeMatches = useMemo(() => placeSearch.trim() ? (model?.pairs || []).filter((pair) => !selectedPlaceIds.includes(pair.current.id)
     && [pair.current.name, pair.current.gss, pair.current.areaCode, pair.current.id]
       .some((value) => String(value || '').toLowerCase().includes(placeSearch.trim().toLowerCase())))
@@ -34,6 +47,15 @@ export default function ComparePanel({ election, seats, comparison, comparisonSe
     election, comparison, polls, pollingProvider: pollingData?.provider, pollingUpdatedAt: pollingData?.updatedAt, sourceCatalog: sources, manifest, researchRelease,
     replayUrl: typeof window === 'undefined' ? '' : window.location.href,
   });
+  const copyReplayLink = async () => {
+    if (typeof window === 'undefined') return;
+    try {
+      await window.navigator.clipboard.writeText(window.location.href);
+      setReplayMessage('Public replay link copied. It contains released result IDs and version pins, not private draft text.');
+    } catch {
+      setReplayMessage('Copy is unavailable here. Copy the address bar to share this public comparison. Private draft text is not in the link.');
+    }
+  };
   const exportPng = async () => {
     setExportingPng(true);
     setPngExportStatus('Preparing comparison PNG…');
@@ -62,7 +84,7 @@ export default function ComparePanel({ election, seats, comparison, comparisonSe
       {model.sameBoundaries && <section className="research-story-builder" aria-labelledby="research-story-title">
         <p className="comparison-eyebrow">Research workspace</p>
         <h3 id="research-story-title">Build a sourced story</h3>
-        <p className="note">Choose 2–5 matched constituencies. Add a reporting question and caption, then download one Markdown pack with the exact replay link, boundary and source notes, comparison table, and dated national polling context where linked. Draft text stays in this page until you download it.</p>
+        <p className="note">Choose 2-5 matched constituencies across England, Scotland, Wales and Northern Ireland where the same boundary vintage is available. Add a reporting question, caption and chart description. The signed-in pilot can save this draft privately; public replay links include released data selections and pins, never draft text.</p>
         <label className="search research-place-search"><span>Find a constituency</span><input type="search" value={placeSearch} onChange={(event) => setPlaceSearch(event.target.value)} placeholder="Search name or area code" /></label>
         {placeMatches.length > 0 && <ul className="research-place-matches" aria-label="Matching constituencies to add">
           {placeMatches.map((pair) => <li key={pair.current.id}><button type="button" onClick={() => {
@@ -76,7 +98,7 @@ export default function ComparePanel({ election, seats, comparison, comparisonSe
           <table className="compare-table research-selection-table"><caption>Selected story places: winners, reported margins and turnout</caption>
             <thead><tr><th scope="col">Constituency</th><th scope="col">Baseline winner</th><th scope="col">Selected winner</th><th scope="col">Winner changed</th><th scope="col">Margins, baseline → selected</th><th scope="col">Action</th></tr></thead>
             <tbody>{selectedPairs.map(({ current, previous, changed }) => <tr key={current.id}>
-              <th scope="row"><button type="button" className="link" onClick={() => onSelectSeat(current)}>{current.name}</button><small>{current.gss || current.areaCode || current.id}</small></th>
+              <th scope="row"><button type="button" className="link" onClick={() => onSelectSeat(current)}>{current.name}</button><small>{current.country || 'Nation not reported'} · {current.gss || current.areaCode || current.id}</small></th>
               <td>{previous.partyGroup || 'Not reported'}</td><td>{current.partyGroup || 'Not reported'}</td>
               <td>{changed ? 'Yes' : 'No'}</td><td>{Number.isFinite(previous.majority) ? num(previous.majority) : 'Not reported'} → {Number.isFinite(current.majority) ? num(current.majority) : 'Not reported'}</td>
               <td><button type="button" className="link" onClick={() => onSelectedPlaceIdsChange(removeResearchPlace(selectedPlaceIds, current.id))}>Remove {current.name}</button></td>
@@ -84,15 +106,18 @@ export default function ComparePanel({ election, seats, comparison, comparisonSe
           </table>
         </div>}
         <div className="research-story-fields">
-          <label>Reporting question<textarea rows="2" value={storyQuestion} onChange={(event) => setStoryQuestion(event.target.value)} placeholder="What changed between these results, and where?" /></label>
-          <label>Chart caption<textarea rows="2" value={storyCaption} onChange={(event) => setStoryCaption(event.target.value)} placeholder="Summarise what the comparison shows." /></label>
-          <label>Chart alternative text<textarea rows="2" value={storyAltText} onChange={(event) => setStoryAltText(event.target.value)} placeholder="Describe the main pattern for someone who cannot see the chart." /></label>
+          <label>Reporting question<textarea rows="2" maxLength={1000} value={storyQuestion} onChange={(event) => updateStoryDraft('question', event.target.value)} placeholder="What changed between these results, and where?" /></label>
+          <label>Chart caption<textarea rows="2" maxLength={1000} value={storyCaption} onChange={(event) => updateStoryDraft('caption', event.target.value)} placeholder="Summarise what the comparison shows." /></label>
+          <label>Chart alternative text<textarea rows="2" maxLength={1000} value={storyAltText} onChange={(event) => updateStoryDraft('altText', event.target.value)} placeholder="Describe the main pattern for someone who cannot see the chart." /></label>
         </div>
         <div className="research-story-actions">
           <button type="button" className="primary-action" disabled={selectedPairs.length < 2} onClick={() => downloadNewsroomPack(newsroomPack())}>Download sourced story pack</button>
           <button type="button" className="secondary-action" disabled={selectedPairs.length < 2} onClick={() => downloadComparisonCsv(model, selectedPairs, election, comparison, { ...filters, changesOnly: false, query: 'selected story places' })}>Download selected places CSV</button>
+          <button type="button" className="secondary-action" disabled={selectedPairs.length < 2} onClick={copyReplayLink}>Copy public replay link</button>
         </div>
-        <p className="note">CSV and PNG comparison exports remain available below. The optional polling references are national voting-intention observations; they are not local estimates. No server-side private draft or read-only share is configured in this public workspace.</p>
+        {replayMessage && <p className="note" role="status">{replayMessage}</p>}
+        <p className="note">CSV and PNG comparison exports remain available below. The optional polling references are national voting-intention observations; they are not local estimates. Save a private copy below if this pilot account is enabled.</p>
+        <PrivateScenarioLibrary currentState={privateStudyState} onOpen={onOpenPrivateSave} onMarkPrivate={onMarkPrivate} />
         {pollingData?.provider && <details className="comparison-sources research-polling-method">
           <summary>Polling archive source, freshness and method</summary>
           <p><strong>{pollingData.provider.name}</strong>; archive updated {pollingData.updatedAt || 'date not reported'}. {pollingData.provider.coverage}</p>

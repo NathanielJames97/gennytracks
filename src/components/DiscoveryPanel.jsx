@@ -117,7 +117,7 @@ export default function DiscoveryPanel({ seats = [], currentResults = null, noti
       row.winner_changed ?? '', row.baseline_majority_votes ?? '', row.selected_majority_votes ?? '',
       row.majority_votes ?? '', row.baseline_turnout ?? '', row.selected_turnout ?? '', row.turnout ?? '',
       row.electorate_denominator ?? '', row.valid_votes ?? '', row.boundary_set || '', releaseId,
-      'release-seeded-discovery-v1; same-boundary-2019-notional-2024-v1',
+      'release-seeded-national-discovery-v2; same-boundary-2019-notional-2024-v1',
       source?.name || 'House of Commons Library, CBP-10009',
       source?.url || 'https://commonslibrary.parliament.uk/research-briefings/cbp-10009/',
       source?.license || 'Open Parliament Licence v3.0',
@@ -146,12 +146,12 @@ export default function DiscoveryPanel({ seats = [], currentResults = null, noti
 
       <section className="discovery-card discovery-challenge" aria-labelledby="daily-challenge-heading">
         <div className="discovery-card-heading">
-          <div><p className="eyebrow">Challenge round</p><h3 id="daily-challenge-heading">A real 2024 result</h3></div>
+          <div><p className="eyebrow">National challenge</p><h3 id="daily-challenge-heading">A real 2024 result</h3></div>
           <label className="discovery-date">Round date
             <input type="date" value={date} onChange={(event) => { setRoundOverride(null); onDateChange(event.target.value, releaseId); }} />
           </label>
         </div>
-        {!round ? <p className="hint" role="status">No unique three-seat round can be made from the published values in this release. Seats with missing values and tied answers are skipped.</p> : <>
+        {!round ? <p className="hint" role="status">This release does not have three UK nations with distinct reported values for this question. Missing values are skipped; no round is invented.</p> : <>
           <p className="discovery-question">{round.prompt}</p>
           <fieldset className="discovery-options" disabled={challengeRevealed}>
             <legend className="sr-only">Choose one constituency</legend>
@@ -169,11 +169,11 @@ export default function DiscoveryPanel({ seats = [], currentResults = null, noti
               <p><strong>{round.options.find((option) => option.id === round.answerId)?.name}</strong> — {round.options.find((option) => option.id === round.answerId)?.valueLabel}.</p>
               <p>{round.explanation}</p>
               <div className="compare-table-wrap discovery-table-wrap"><table className="discovery-table">
-                <caption>Published 2024 values for all three choices</caption>
+                <caption>Published 2024 values for all {round.options.length} choices</caption>
                 <thead><tr><th scope="col">Constituency</th><th scope="col">Question value</th><th scope="col">Majority</th><th scope="col">Turnout</th><th scope="col">Electorate</th><th scope="col">Valid votes</th></tr></thead>
                 <tbody>{round.options.map((option) => <tr key={option.id}><th scope="row">{option.name}</th><td>{option.valueLabel}</td><td>{number(option.majority)} votes</td><td>{percentage(option.turnout)}</td><td>{number(option.electorate)}</td><td>{number(option.validVotes)}</td></tr>)}</tbody>
               </table></div>
-              <p className="note">{round.missingPolicy} Source values refer to the declared 2024 result on 2024 constituency boundaries.</p>
+              <p className="note">{round.missingPolicy} Source values refer to the declared 2024 result on 2024 constituency boundaries. Nations represented: {round.coverage.countries.join(', ')}.{round.coverage.excludedCountries.length ? ` Missing eligible data for: ${round.coverage.excludedCountries.join(', ')}.` : ' England, Scotland, Wales and Northern Ireland are all represented.'} This uses UK results, not a GB-only poll.</p>
               <div className="discovery-actions">
                 {round.options.map((option) => <button key={option.id} type="button" className="secondary-action" onClick={() => onOpenSeat(option.id)}>Open {option.name}</button>)}
                 <button type="button" className="primary-action" onClick={() => onCompare(round.options.map((option) => option.id))}>Compare these three seats</button>
@@ -248,7 +248,7 @@ export default function DiscoveryPanel({ seats = [], currentResults = null, noti
           <summary>Sources, boundaries and method</summary>
           <p>2024 declared constituency candidate results: <a href={source?.url || 'https://commonslibrary.parliament.uk/research-briefings/cbp-10009/'} target="_blank" rel="noreferrer">{source?.name || 'House of Commons Library, CBP-10009'}</a>, {source?.license || 'Open Parliament Licence v3.0'}; 2024 boundaries.</p>
           <p>2019 comparison: <a href="https://electionresults.parliament.uk/" target="_blank" rel="noreferrer">UK Parliament Election Results</a>, published notional party totals on 2024 boundaries. This is modelled, not declared, and it does not identify individual candidates.</p>
-          <p>Challenge method: {round?.methodVersion || 'release-seeded-discovery-v1'}; round seed uses UTC date plus immutable data release ID. Seats with missing values or ambiguous ties are skipped. Discovery history is stored only in this browser's local storage.</p>
+          <p>Challenge method: {round?.methodVersion || 'release-seeded-national-discovery-v2'}; round seed uses UTC date plus immutable data release ID. Seats with missing values or ambiguous ties are skipped. Discovery history is stored only in this browser's local storage.</p>
         </details>
       </section>
       {message && <p className="share-status" role="status">{message}</p>}

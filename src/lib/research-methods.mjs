@@ -6,5 +6,5 @@ export const RESEARCH_METHODS = Object.freeze({
   electionLab: 'regional-dhondt-fixed-votes-v1',
   electionLabSensitivity: 'regional-swing-sensitivity-v1',
   scenario: 'uniform-party-share-shift-v1',
-  discovery: 'release-seeded-discovery-v1',
+  discovery: 'release-seeded-national-discovery-v2',
 });
