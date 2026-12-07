@@ -8,7 +8,7 @@ import Overview from './components/Overview';
 import SimpleOverview from './components/SimpleOverview';
 import Correlate from './components/Correlate';
 import { CensusOverview } from './components/CensusPanel';
-import { resultRows, useDataFile, useDataFiles, useDataset } from './hooks/useData';
+import { resultRows, useDataFile, useDataFiles, useDataset, useResearchReplay } from './hooks/useData';
 import { MAP_MODES, colourFor, BANDS, NO_DATA, HELD, pct } from './lib/analysis';
 import { readShareState, writeShareState, downloadCsv } from './lib/share';
 import HistoryPanel from './components/HistoryPanel';
@@ -222,7 +222,6 @@ export default function App() {
   const [storyDraft, setStoryDraft] = useState({ question: '', caption: '', altText: '' });
   const [simpleMode, setSimpleMode] = useState(initialSimpleMode);
   const [requestedElectionId, setRequestedElectionId] = useState(routeState.election || '2024');
-  const { manifest, election, electionId, seats, summary, boundaries, status, error } = useDataset(requestedElectionId);
   const [mode, setMode] = useState(routeState.mode || 'winner');
   const [partyFilter, setPartyFilter] = useState(routeState.party || null);
   const [regionFilter, setRegionFilter] = useState(routeState.region || null);
@@ -232,17 +231,39 @@ export default function App() {
     'overview', 'census', 'correlate', 'seat', 'history', 'compare', 'scenario', 'polling', 'backtest', 'list', 'lab', 'discovery', 'access', 'admin',
   ].includes(routeState.view) ? routeState.view : 'overview');
   const accountTab = tab === 'access' || tab === 'admin';
+  const [compareId, setCompareId] = useState(routeState.compare || '2019-notional-2024');
+  const activeDataset = useDataset(requestedElectionId);
   const activeReleasePointer = useDataFile('research-release.json');
   const activeDataReleaseId = activeReleasePointer.data?.releaseId || null;
   const activeDataReleaseHash = activeReleasePointer.data?.contentHash || null;
-  const researchReleaseFile = useDataFile(tab === 'compare' ? activeReleasePointer.data?.manifestPath || null : null);
-  const discovery2024File = useDataFile(tab === 'discovery' ? 'elections/2024.json' : null);
-  const discoveryNotionalFile = useDataFile(tab === 'discovery' ? 'elections/2019-notional-2024.json' : null);
-  const discoverySeats = resultRows(discovery2024File.data) || [];
-  const discoveryCurrentResults = discovery2024File.data;
-  const discoveryNotionalResults = discoveryNotionalFile.data;
-  const discoveryStatus = discovery2024File.status === 'error' || discoveryNotionalFile.status === 'error' || activeReleasePointer.status === 'error' ? 'error'
-    : discovery2024File.status === 'ready' && discoveryNotionalFile.status === 'ready' && activeDataReleaseId ? 'ready' : 'loading';
+  const replayEnabled = ['compare', 'discovery'].includes(tab);
+  const replayReleaseId = pinnedDataReleaseId || activeDataReleaseId;
+  const replayReleaseHash = pinnedDataReleaseId && pinnedDataReleaseId !== activeDataReleaseId
+    ? pinnedDataReleaseHash : pinnedDataReleaseHash || activeDataReleaseHash;
+  const researchReplay = useResearchReplay(
+    replayEnabled, replayReleaseId, replayReleaseHash,
+    tab === 'discovery' ? '2024' : requestedElectionId,
+    tab === 'discovery' ? '2019-notional-2024' : compareId,
+  );
+  const replayData = researchReplay.status === 'ready' ? researchReplay.data : null;
+  const effectiveDataReleaseId = replayData?.release.releaseId || pinnedDataReleaseId || activeDataReleaseId;
+  const effectiveDataReleaseHash = replayData?.release.contentHash || replayReleaseHash;
+  const replayDataset = replayData ? {
+    manifest: replayData.manifest, election: replayData.election, electionId: replayData.election.id,
+    seats: resultRows(replayData.seats), summary: replayData.summary, boundaries: replayData.boundaries,
+    status: 'ready', error: null,
+  } : null;
+  const activeViewDataset = replayEnabled
+    ? replayDataset || { ...activeDataset, status: 'loading', error: null }
+    : activeDataset;
+  const { manifest, election, electionId, seats, summary, boundaries, status, error } = activeViewDataset;
+  const shareElectionId = tab === 'discovery' ? '2024' : replayEnabled ? (replayData?.election.id || requestedElectionId) : (electionId || requestedElectionId);
+  const discoverySeats = replayData ? resultRows(replayData.seats) || [] : [];
+  const discoveryCurrentResults = replayData?.seats || null;
+  const discoveryNotionalResults = replayData?.comparisonSeats || null;
+  const discoveryStatus = tab !== 'discovery' ? 'idle'
+    : researchReplay.status === 'ready' ? 'ready'
+      : ['archive-unavailable', 'invalid-release', 'invalid-data'].includes(researchReplay.status) ? 'error' : 'loading';
   const pinnedReleaseMismatch = Boolean((pinnedDataReleaseId && activeDataReleaseId && pinnedDataReleaseId !== activeDataReleaseId)
     || (pinnedDataReleaseHash && activeDataReleaseHash && pinnedDataReleaseHash !== activeDataReleaseHash));
   const releaseSensitiveTab = ['compare', 'discovery', 'lab', 'scenario', 'backtest'].includes(tab);
@@ -261,7 +282,6 @@ export default function App() {
   ] : [];
   const labFiles = useDataFiles(labFileRequests);
   const [comparisonDetailsOpen, setComparisonDetailsOpen] = useState(false);
-  const [compareId, setCompareId] = useState(routeState.compare || '2019-notional-2024');
   const [compareSelectedIds, setCompareSelectedIds] = useState(() => routeState.compareSeats || []);
   const [compatibleComparisonsOnly, setCompatibleComparisonsOnly] = useState(routeState.compareCompatible === '1');
   const [comparisonFilters, setComparisonFilters] = useState({
@@ -383,20 +403,20 @@ export default function App() {
     : [];
   const historyCrosswalkFiles = useDataFiles(historyCrosswalkDescriptors.map(({ id, file }) => ({ id, path: file })));
   const comparisonDescriptor = manifest?.elections?.find((item) => item.id === compareId) || null;
-  const comparisonSeatsFile = useDataFile(tab === 'compare' ? comparisonDescriptor?.resultsFile : null);
+  const comparisonSeatsFile = useDataFile(tab === 'compare' && !replayEnabled ? comparisonDescriptor?.resultsFile : null);
   const comparisonBoundariesFile = useDataFile(
-    tab === 'compare' && comparisonDescriptor?.boundarySetId !== election?.boundarySetId
+    tab === 'compare' && !replayEnabled && comparisonDescriptor?.boundarySetId !== election?.boundarySetId
       ? comparisonDescriptor?.boundariesFile : null,
   );
-  const comparisonBoundaries = comparisonDescriptor?.boundarySetId === election?.boundarySetId
-    ? boundaries : comparisonBoundariesFile.data;
+  const comparisonBoundaries = replayData?.comparisonBoundaries
+    || (comparisonDescriptor?.boundarySetId === election?.boundarySetId ? boundaries : comparisonBoundariesFile.data);
 
-  const comparisonSeats = resultRows(comparisonSeatsFile.data);
+  const comparisonSeats = replayData?.comparisonSeats ? resultRows(replayData.comparisonSeats) : resultRows(comparisonSeatsFile.data);
   const comparisonModel = useMemo(() => buildComparison(seats, comparisonSeats, election, comparisonDescriptor, comparisonFilters.area),
     [seats, comparisonSeats, election, comparisonDescriptor, comparisonFilters.area]);
   const comparisonPairs = useMemo(() => filterComparisonPairs(comparisonModel.pairs, comparisonFilters), [comparisonModel, comparisonFilters]);
   const comparisonVisibleIds = useMemo(() => new Set(comparisonPairs.map((pair) => pair.current.id)), [comparisonPairs]);
-  const comparisonError = comparisonSeatsFile.error || comparisonBoundariesFile.error;
+  const comparisonError = replayData ? null : comparisonSeatsFile.error || comparisonBoundariesFile.error;
   useEffect(() => {
     if (comparisonSeats && comparisonFilters.area && !comparisonAreas(seats, comparisonSeats).includes(comparisonFilters.area)) {
       setComparisonFilters((value) => ({ ...value, area: '' }));
@@ -491,12 +511,13 @@ export default function App() {
 
   useEffect(() => {
     if (!pinnedDataReleaseId && activeDataReleaseId) setPinnedDataReleaseId(activeDataReleaseId);
-    if (!pinnedDataReleaseHash && activeDataReleaseHash) setPinnedDataReleaseHash(activeDataReleaseHash);
+    if (!pinnedDataReleaseHash && activeDataReleaseHash
+      && (!pinnedDataReleaseId || pinnedDataReleaseId === activeDataReleaseId)) setPinnedDataReleaseHash(activeDataReleaseHash);
   }, [pinnedDataReleaseId, activeDataReleaseId, pinnedDataReleaseHash, activeDataReleaseHash]);
 
   useEffect(() => {
     const shareState = {
-      election: electionId || requestedElectionId, mode, party: partyFilter, seat: selectedId,
+      election: shareElectionId, mode, party: partyFilter, seat: selectedId,
       region: regionFilter,
       view: tab, compare: tab === 'compare' ? compareId : null, query,
       compareSeats: tab === 'compare' ? compareSelectedIds : null,
@@ -505,13 +526,13 @@ export default function App() {
       swing: tab === 'scenario' || projection ? scenario.swing : null,
       scenario: tab === 'scenario' || projection ? scenario : null,
       lab: tab === 'lab' ? labState : null,
-      dataReleaseId: pinnedDataReleaseId || activeDataReleaseId,
-      dataReleaseHash: pinnedDataReleaseHash || activeDataReleaseHash,
+      dataReleaseId: effectiveDataReleaseId,
+      dataReleaseHash: effectiveDataReleaseHash,
       discoveryDate: tab === 'discovery' ? discoveryDate : null,
       projection: projectionAvailable, comparisonFilters: tab === 'compare' ? comparisonFilters : null,
     };
     writeShareState(privateLabState ? redactPrivateScenarioFromShare(shareState, true) : shareState);
-  }, [electionId, requestedElectionId, mode, partyFilter, regionFilter, selectedId, tab, compareId, query, scenario, projectionAvailable, comparisonFilters, compatibleComparisonsOnly, compareSelectedIds, labState, privateLabState, pinnedDataReleaseId, activeDataReleaseId, pinnedDataReleaseHash, activeDataReleaseHash, discoveryDate]);
+  }, [shareElectionId, requestedElectionId, mode, partyFilter, regionFilter, selectedId, tab, compareId, query, scenario, projectionAvailable, comparisonFilters, compatibleComparisonsOnly, compareSelectedIds, labState, privateLabState, effectiveDataReleaseId, effectiveDataReleaseHash, discoveryDate]);
 
   /**
    * The map's metric lives on the boundary feature properties, while the seat
@@ -781,7 +802,7 @@ export default function App() {
       }}
     />
     <PrivateScenarioLibrary
-      currentState={{ view: 'lab', lab: labState, dataRelease: pinnedDataReleaseId || activeDataReleaseId, dataHash: pinnedDataReleaseHash || activeDataReleaseHash }}
+      currentState={{ view: 'lab', lab: labState, dataRelease: effectiveDataReleaseId, dataHash: effectiveDataReleaseHash }}
       onOpen={openPrivateSave}
       onMarkPrivate={() => setPrivateLabState(true)}
       onMakePublic={() => {
@@ -803,8 +824,8 @@ export default function App() {
         seats={discoverySeats}
         currentResults={discoveryCurrentResults}
         notionalResults={discoveryNotionalResults}
-        releaseId={pinnedDataReleaseId || activeDataReleaseId}
-        releaseHash={pinnedDataReleaseHash || activeDataReleaseHash || ''}
+        releaseId={effectiveDataReleaseId}
+        releaseHash={effectiveDataReleaseHash || ''}
         date={discoveryDate}
         source={manifest?.sources?.find((item) => item.id === 'commons-library-2024')}
         onDateChange={(date, releaseId) => { setDiscoveryDate(date); if (releaseId) setPinnedDataReleaseId(releaseId); }}
@@ -1004,13 +1025,28 @@ export default function App() {
             tab === 'access'
               ? <AccessPortal onNavigate={setTab} />
               : <AdminPortal onNavigate={setTab} />
-          ) : pinnedReleaseMismatch && releaseSensitiveTab ? (
+          ) : replayEnabled && ['loading', 'idle'].includes(researchReplay.status) ? (
+            <section className="release-pin-warning" role="status" aria-live="polite">
+              <h2>Verifying the pinned research archive</h2>
+              <p>Compare and Discovery are loading only inputs whose bytes match the release named in this link.</p>
+            </section>
+          ) : replayEnabled && researchReplay.status !== 'ready' ? (
+            <section className="release-pin-warning" role="alert">
+              <h2>{researchReplay.status === 'archive-unavailable' ? 'This research archive is unavailable' : 'This archived research data failed verification'}</h2>
+              <p>{researchReplay.message || 'The pinned release could not be verified.'} Newer current data has not been substituted.</p>
+              {activeDataReleaseId && (pinnedDataReleaseId !== activeDataReleaseId || pinnedDataReleaseHash !== activeDataReleaseHash)
+                && <button type="button" className="primary-action" onClick={() => { setPinnedDataReleaseId(activeDataReleaseId); setPinnedDataReleaseHash(activeDataReleaseHash); }}>Open with the active data release</button>}
+            </section>
+          ) : pinnedReleaseMismatch && releaseSensitiveTab && !replayEnabled ? (
             <section className="release-pin-warning" role="alert">
               <h2>This replay uses another data release</h2>
               <p>The link pins {pinnedDataReleaseId || 'a saved release'}{pinnedDataReleaseHash ? ` (${pinnedDataReleaseHash.slice(0, 12)}…)` : ''}, while this deployment serves {activeDataReleaseId} ({activeDataReleaseHash?.slice(0, 12) || 'hash not reported'}…). I have paused this analysis so newer inputs are not presented as the saved result.</p>
               <button type="button" className="primary-action" onClick={() => { setPinnedDataReleaseId(activeDataReleaseId); setPinnedDataReleaseHash(activeDataReleaseHash); }}>Open with the active data release</button>
             </section>
           ) : <>
+          {replayEnabled && replayData && <p className="note release-replay-status" role="status">
+            Verified replay {replayData.release.releaseId} · SHA-256 {replayData.release.contentHash.slice(0, 12)}… · archived inputs only.
+          </p>}
           {tab === 'overview' && (
             simpleMode ? (
               <>
@@ -1105,7 +1141,7 @@ export default function App() {
                     filters={comparisonFilters} onFilters={setComparisonFilters}
                     boundaries={boundaries} comparisonBoundaries={comparisonBoundaries}
                     boundarySets={manifest?.boundarySets || []} sources={manifest?.sources || []}
-                    selectedPlaceIds={compareSelectedIds} onSelectedPlaceIdsChange={setCompareSelectedIds} polls={pollsFile.data?.polls || []} pollingData={pollsFile.data} manifest={manifest} researchRelease={researchReleaseFile.data}
+                    selectedPlaceIds={compareSelectedIds} onSelectedPlaceIdsChange={setCompareSelectedIds} polls={pollsFile.data?.polls || []} pollingData={pollsFile.data} manifest={manifest} researchRelease={replayData?.release}
                     storyDraft={storyDraft} onStoryDraftChange={setStoryDraft} onOpenPrivateSave={openPrivateSave} onMarkPrivate={() => setPrivateLabState(true)}
                     error={comparisonError}
                     onSelectSeat={(seat, selectedElectionId = electionId) => {
@@ -1130,7 +1166,7 @@ export default function App() {
                   filters={comparisonFilters} onFilters={setComparisonFilters}
                   boundaries={boundaries} comparisonBoundaries={comparisonBoundaries}
                   boundarySets={manifest?.boundarySets || []} sources={manifest?.sources || []}
-                  selectedPlaceIds={compareSelectedIds} onSelectedPlaceIdsChange={setCompareSelectedIds} polls={pollsFile.data?.polls || []} pollingData={pollsFile.data} manifest={manifest} researchRelease={researchReleaseFile.data}
+                  selectedPlaceIds={compareSelectedIds} onSelectedPlaceIdsChange={setCompareSelectedIds} polls={pollsFile.data?.polls || []} pollingData={pollsFile.data} manifest={manifest} researchRelease={replayData?.release}
                   storyDraft={storyDraft} onStoryDraftChange={setStoryDraft} onOpenPrivateSave={openPrivateSave} onMarkPrivate={() => setPrivateLabState(true)}
                   error={comparisonError}
                   onSelectSeat={(seat, selectedElectionId = electionId) => {

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { loadResearchReplay } from '../lib/research-replay.mjs';
 
 const BASE = String(import.meta.env.BASE_URL) + 'data';
 
@@ -66,6 +67,38 @@ export function useDataFiles(requests = []) {
   }, [requestKey]);
 
   return state;
+}
+
+/** Load a pinned Compare/Discovery replay; requests are verified against that release's own SHA-256 index. */
+export function useResearchReplay(enabled, releaseId, contentHash, electionId, compareId = null) {
+  const requestKey = JSON.stringify({ enabled, releaseId, contentHash, electionId, compareId });
+  const [state, setState] = useState({ requestKey: null, status: 'idle', data: null, message: '' });
+
+  useEffect(() => {
+    const request = JSON.parse(requestKey);
+    if (!request.enabled || !request.releaseId) {
+      setState({ requestKey, status: request.enabled ? 'loading' : 'idle', data: null, message: '' });
+      return undefined;
+    }
+    let cancelled = false;
+    setState({ requestKey, status: 'loading', data: null, message: '' });
+    loadResearchReplay({
+      releaseId: request.releaseId,
+      expectedHash: request.contentHash || null,
+      electionId: request.electionId || '2024',
+      compareId: request.compareId || null,
+      baseUrl: `${BASE}/`,
+    }).then((result) => {
+      if (!cancelled) setState({ requestKey, ...result, data: result.status === 'ready' ? result : null });
+    }).catch(() => {
+      if (!cancelled) setState({ requestKey, status: 'invalid-release', data: null, message: 'The pinned research archive could not be verified.' });
+    });
+    return () => { cancelled = true; };
+  }, [requestKey]);
+
+  return state.requestKey === requestKey
+    ? state
+    : { requestKey, status: enabled ? 'loading' : 'idle', data: null, message: '' };
 }
 
 /** Load the chosen election bundle and its declared boundary epoch. */
