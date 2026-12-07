@@ -4,6 +4,7 @@ import {
   makeDiscoveryChallenge, makeHullTrailEvidence, makeRegionalTrailOptions,
   readDiscoveryHistory, readDiscoveryTrailProgress, saveDiscoveryAttempt, saveDiscoveryTrailProgress,
 } from '../lib/discovery';
+import TeachingStudio from './TeachingStudio';
 
 const number = (value) => Number.isFinite(value) ? new Intl.NumberFormat('en-GB').format(value) : 'Not reported';
 const percentage = (value) => Number.isFinite(value) ? `${(value * 100).toFixed(1)}%` : 'Not reported';
@@ -13,7 +14,7 @@ function localToday() {
 }
 
 export default function DiscoveryPanel({ seats = [], currentResults = null, notionalResults = null,
-  releaseId, date = localToday(), source = null, onDateChange = () => {},
+  releaseId, releaseHash = '', date = localToday(), source = null, onDateChange = () => {},
   onOpenSeat = () => {}, onCompare = () => {}, onOpenLab = () => {} }) {
   const generatedRound = useMemo(() => {
     try { return makeDiscoveryChallenge(seats, date, releaseId); } catch { return null; }
@@ -187,6 +188,16 @@ export default function DiscoveryPanel({ seats = [], currentResults = null, noti
           <ol>{history.map((saved) => <li key={saved.id}><button type="button" onClick={() => replayRound(saved)}>{saved.date} · {saved.correct ? 'correct' : 'reveal viewed'} · {saved.prompt}</button><small>Data release {saved.releaseId}</small></li>)}</ol>
         </details>}
       </section>
+
+      <TeachingStudio
+        seats={seats}
+        date={date}
+        releaseId={releaseId}
+        releaseHash={releaseHash}
+        source={source}
+        onOpenSeat={onOpenSeat}
+        onCompare={onCompare}
+      />
 
       <section className="discovery-card discovery-trail" aria-labelledby="hull-trail-heading">
         <div><p className="eyebrow">Guided trail · Hull and East Yorkshire</p><h3 id="hull-trail-heading">Trace one result across a boundary-matched comparison</h3></div>

@@ -23,7 +23,7 @@ export function removeResearchPlace(selectedIds = [], id) {
   return selectedIds.filter((value) => value !== id);
 }
 
-export function makeNewsroomPack({ question = '', caption = '', altText = '', pairs = [], election, comparison, polls = [], pollingProvider = null, pollingUpdatedAt = null, sourceCatalog = [], manifest = null, researchRelease = null, replayUrl = '' }) {
+export function makeNewsroomPack({ headline = '', angle = '', verificationNotes = '', question = '', caption = '', altText = '', pairs = [], election, comparison, polls = [], pollingProvider = null, pollingUpdatedAt = null, sourceCatalog = [], manifest = null, researchRelease = null, replayUrl = '' }) {
   const presentCountries = new Set(pairs.map(({ current }) => current?.country).filter(Boolean));
   const selectedNations = UK_NATIONS.filter((country) => presentCountries.has(country));
   const unclassifiedCountries = [...presentCountries].filter((country) => !UK_NATIONS.includes(country)).sort();
@@ -57,7 +57,10 @@ export function makeNewsroomPack({ question = '', caption = '', altText = '', pa
       url: poll.sourceUrl || poll.tablesUrl || null,
     }));
   return {
-    title: `${election?.label || 'Election'} compared with ${comparison?.label || 'baseline'}`,
+    packageVersion: 'newsroom-brief-v2',
+    title: headline.trim() || `${election?.label || 'Election'} compared with ${comparison?.label || 'baseline'}`,
+    angle: angle.trim(),
+    verificationNotes: verificationNotes.trim(),
     question: question.trim(),
     caption: caption.trim(),
     altText: altText.trim(),
@@ -134,7 +137,11 @@ function newsroomPackMarkdownCore(pack) {
 }
 
 export function newsroomPackToMarkdown(pack) {
-  return newsroomPackMarkdownCore(pack).replace('| Constituency (code) |', '| Constituency (nation; code) |');
+  return newsroomPackMarkdownCore(pack)
+    .replace('## Story draft\n\n**Question:**', `## Editorial brief · ${pack.packageVersion || 'newsroom-brief-v2'}\n\n**Reporting question:**`)
+    .replace('\n\n**Caption:**', `\n\n**Angle:** ${pack.angle || 'Add the proposed interpretation to investigate.'}\n\n**Key finding to verify:** ${pack.verificationNotes || 'Record which figures and source rows need checking before publication.'}\n\n**Caption:**`)
+    .replace('| Constituency (code) |', '| Constituency (nation; code) |')
+    .replace('old values.\n', 'old values. This downloaded document contains editorial draft text; its public replay link contains only released state and version pins.\n');
 }
 
 export function downloadNewsroomPack(pack) {
@@ -142,7 +149,8 @@ export function downloadNewsroomPack(pack) {
   const href = URL.createObjectURL(file);
   const link = document.createElement('a');
   link.href = href;
-  link.download = 'genny-tracks-newsroom-story-pack.md';
+  const slug = String(pack.title || 'story-brief').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 48) || 'story-brief';
+  link.download = `genny-tracks-${slug}-brief.md`;
   document.body.appendChild(link);
   link.click();
   link.remove();

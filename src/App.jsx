@@ -804,6 +804,7 @@ export default function App() {
         currentResults={discoveryCurrentResults}
         notionalResults={discoveryNotionalResults}
         releaseId={pinnedDataReleaseId || activeDataReleaseId}
+        releaseHash={pinnedDataReleaseHash || activeDataReleaseHash || ''}
         date={discoveryDate}
         source={manifest?.sources?.find((item) => item.id === 'commons-library-2024')}
         onDateChange={(date, releaseId) => { setDiscoveryDate(date); if (releaseId) setPinnedDataReleaseId(releaseId); }}

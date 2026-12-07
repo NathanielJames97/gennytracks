@@ -11,7 +11,7 @@ export default function PrivateScenarioLibrary({ currentState, onOpen, onMarkPri
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const isInvestigation = currentState?.view === 'compare';
-  const workLabel = isInvestigation ? 'investigation' : 'scenario';
+  const workLabel = isInvestigation ? 'newsroom brief' : 'scenario';
   const readyToSave = isInvestigation
     ? Array.isArray(currentState.compareSeats) && currentState.compareSeats.length >= 2
       && typeof currentState.dataRelease === 'string' && /^[a-f0-9]{64}$/.test(currentState.dataHash || '')
@@ -99,12 +99,12 @@ export default function PrivateScenarioLibrary({ currentState, onOpen, onMarkPri
       <div className="private-library-heading">
         <div>
           <p className="eyebrow">Pilot workspace</p>
-          <h2 id="private-scenarios-title">{isInvestigation ? 'Private investigations' : 'Private saved scenarios'}</h2>
+          <h2 id="private-scenarios-title">{isInvestigation ? 'Private newsroom briefs and investigations' : 'Private saved scenarios'}</h2>
         </div>
         <span className="private-label">Only your account</span>
       </div>
       <p className="private-library-note">
-        Save this {isInvestigation ? 'comparison and reporting draft' : 'Lab or scenario state'} to your signed-in account. Private notes stay out of public replay links.
+        Save this {isInvestigation ? 'comparison, editorial brief and source checks' : 'Lab or scenario state'} to your signed-in account. Private notes stay out of public replay links.
       </p>
 
       {phase === 'loading' && <p role="status">Checking private pilot access…</p>}

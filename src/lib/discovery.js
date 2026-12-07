@@ -1,5 +1,8 @@
+import { RESEARCH_METHODS } from './research-methods.mjs';
+
 export const DISCOVERY_HISTORY_KEY = 'gennytracks-discovery-history-v1';
 export const DISCOVERY_TRAIL_KEY = 'gennytracks-discovery-trail-v1';
+export const CLASSROOM_DISCOVERY_METHOD = RESEARCH_METHODS.classroom;
 export const DISCOVERY_SOURCE = Object.freeze({
   label: 'House of Commons Library, CBP-10009',
   url: 'https://commonslibrary.parliament.uk/research-briefings/cbp-10009/',
@@ -24,6 +27,14 @@ const metrics = Object.freeze({
     compare: (a, b) => b - a,
     format: (value) => `${(value * 100).toFixed(1)}% of the electorate`,
     explanation: (seat) => `Turnout is reported as ${(seat.turnout * 100).toFixed(1)}% of an electorate of ${new Intl.NumberFormat('en-GB').format(seat.electorate)}. The source-reported percentage is used; missing turnout or electorate values are excluded.`,
+  },
+  largestMajority: {
+    id: 'largest-majority',
+    prompt: 'Which constituency had the largest reported winning majority?',
+    getValue: (seat) => Number.isFinite(seat.majority) && seat.majority >= 0 ? seat.majority : null,
+    compare: (a, b) => b - a,
+    format: (value) => `${new Intl.NumberFormat('en-GB').format(value)} votes`,
+    explanation: (seat) => `The published majority is ${new Intl.NumberFormat('en-GB').format(seat.majority)} votes: the winning candidate's lead over the runner-up. It is a count of votes, not a percentage of the electorate.`,
   },
 });
 
@@ -127,6 +138,116 @@ export function makeDiscoveryChallenge(seats, date, releaseId) {
     explanation: metric.explanation(answer.seat),
     missingPolicy: 'Seats missing the requested published value, outside the 2024 boundary set, or from a nation without eligible data are skipped, not assigned zero.',
   };
+}
+
+/** Build a deterministic, assignable three-seat exercise from the same released results. */
+export function makeClassroomExercise(seats, date, releaseId, { scope = 'UK', metricId = 'smallest-majority' } = {}) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date || ''))
+    || new Date(`${date}T00:00:00Z`).toISOString().slice(0, 10) !== date) {
+    throw new Error('A valid UTC classroom date is required.');
+  }
+  if (!releaseId || typeof releaseId !== 'string') throw new Error('A pinned data release ID is required.');
+  const metric = Object.values(metrics).find((candidate) => candidate.id === metricId);
+  const allowedScopes = ['UK', 'GB', ...UK_NATIONS];
+  if (!metric || !allowedScopes.includes(scope)) throw new Error('Choose a supported classroom scope and question.');
+  const countries = scope === 'UK' ? UK_NATIONS
+    : scope === 'GB' ? UK_NATIONS.filter((country) => country !== 'Northern Ireland') : [scope];
+  const pools = countries.map((country) => ({
+    country,
+    rows: (seats || []).filter((seat) => seat.country === country && validSeat(seat, metric))
+      .map((seat) => ({ seat, value: metric.getValue(seat), order: stableHash(`${releaseId}|${date}|classroom|${scope}|${metricId}|${seat.id}`) }))
+      .sort((a, b) => a.order - b.order || String(a.seat.id).localeCompare(String(b.seat.id))),
+  })).filter((pool) => pool.rows.length);
+  const chosen = [];
+  if (scope === 'UK' || scope === 'GB') {
+    const groups = [];
+    for (let first = 0; first < pools.length; first += 1) {
+      for (let second = first + 1; second < pools.length; second += 1) {
+        for (let third = second + 1; third < pools.length; third += 1) groups.push([pools[first], pools[second], pools[third]]);
+      }
+    }
+    groups.sort((a, b) => stableHash(`${releaseId}|${date}|${scope}|${metricId}|${a.map((pool) => pool.country).join('|')}`)
+      - stableHash(`${releaseId}|${date}|${scope}|${metricId}|${b.map((pool) => pool.country).join('|')}`));
+    for (const group of groups) {
+      const attempt = [];
+      function chooseNation(index) {
+        if (index === group.length) return true;
+        for (const row of group[index].rows) {
+          if (attempt.some((candidate) => candidate.value === row.value)) continue;
+          attempt.push(row);
+          if (chooseNation(index + 1)) return true;
+          attempt.pop();
+        }
+        return false;
+      }
+      if (chooseNation(0)) { chosen.push(...attempt); break; }
+    }
+  } else {
+    for (const row of pools[0]?.rows || []) {
+      if (chosen.some((candidate) => candidate.value === row.value)) continue;
+      chosen.push(row);
+      if (chosen.length === 3) break;
+    }
+  }
+  if (chosen.length < 3) return null;
+  const options = chosen.map((row) => challengeOption(row, metric));
+  const answer = [...chosen].sort((a, b) => metric.compare(a.value, b.value))[0];
+  const includedCountries = options.map((option) => option.country);
+  const excludedCountries = countries.filter((country) => !includedCountries.includes(country));
+  const scopeLabel = scope === 'UK' ? 'the United Kingdom, including Northern Ireland'
+    : scope === 'GB' ? 'Great Britain; Northern Ireland is excluded' : scope;
+  const promptMetric = metricId === 'smallest-majority' ? 'smallest winning majority'
+    : metricId === 'largest-majority' ? 'largest winning majority' : 'highest turnout';
+  return {
+    schemaVersion: 1,
+    methodVersion: CLASSROOM_DISCOVERY_METHOD,
+    id: `${releaseId}:${date}:${scope}:${metricId}`,
+    date,
+    releaseId,
+    electionId: '2024',
+    resultType: 'declared result',
+    boundarySetId: '2024',
+    source: DISCOVERY_SOURCE,
+    scope,
+    countries,
+    coverage: { includedCountries, excludedCountries },
+    metricId,
+    prompt: `Among these three released 2024 results in ${scopeLabel}${scope === 'UK' || scope === 'GB' ? ', one from each represented nation' : ''}, which had the ${promptMetric}?`,
+    options,
+    answerId: answer.seat.id,
+    explanation: metric.explanation(answer.seat),
+    missingPolicy: 'Only declared 2024 results on the 2024 constituency boundaries with reported, distinct values are included. Missing values are skipped, never treated as zero.',
+  };
+}
+
+export function classroomWorksheetMarkdown(exercise, { releaseHash = '', answerKey = false } = {}) {
+  if (!exercise) return '';
+  const options = exercise.options.map((option) => `- ${option.name} (${option.country}; ${option.id})`).join('\n');
+  const evidence = exercise.options.map((option) => `| ${option.name} | ${option.country} | ${option.valueLabel} | ${Number.isSafeInteger(option.electorate) ? option.electorate.toLocaleString('en-GB') : 'Not reported'} | ${Number.isSafeInteger(option.validVotes) ? option.validVotes.toLocaleString('en-GB') : 'Not reported'} |`).join('\n');
+  const key = exercise.options.find((option) => option.id === exercise.answerId);
+  return `# ${answerKey ? 'Lecturer guide' : 'Student worksheet'}: Election evidence investigation\n\n## Question\n\n${exercise.prompt}\n\n## Choices\n\n${options}\n\n## Student tasks\n\n1. Choose one constituency and write down your answer before opening the evidence.\n2. Explain what the measure counts and name its unit. For turnout, identify the electorate denominator.\n3. Open at least two seats in GennyTracks and compare the published evidence. Note one limitation of this comparison.\n4. Write one sentence that distinguishes an observed result from a modelled or hypothetical scenario.\n\n${answerKey ? `## Lecturer answer and evidence\n\n**Answer:** ${key?.name || 'Not available'} (${key?.id || 'Not reported'}), ${key?.valueLabel || 'Not reported'}.\n\n${exercise.explanation}\n\n| Constituency | Nation | Measure | Electorate denominator | Valid votes context |\n| --- | --- | --- | ---: | ---: |\n${evidence}\n\n` : ''}## Method and source\n\n${exercise.missingPolicy}\n\nSource: [${exercise.source.label}](${exercise.source.url}), ${exercise.source.licence}. Result type: ${exercise.resultType}; election: 2024; boundaries: ${exercise.boundarySetId}.\n\nData release: ${exercise.releaseId}${releaseHash ? `; content SHA-256: ${releaseHash}` : '; content hash unavailable in this deployment'}. Exercise method: ${exercise.methodVersion}. Scope: ${exercise.scope === 'UK' ? 'UK, including Northern Ireland' : exercise.scope === 'GB' ? 'Great Britain; Northern Ireland is excluded' : exercise.scope}. This exercise is evidence discovery, not a forecast.\n`;
+}
+
+export function classroomAssignmentUrl(href, { date, releaseId, releaseHash = '', scope = 'UK', metricId = 'smallest-majority' }) {
+  const allowedScopes = ['UK', 'GB', ...UK_NATIONS];
+  const allowedMetrics = ['smallest-majority', 'largest-majority', 'highest-turnout'];
+  if (!allowedScopes.includes(scope) || !allowedMetrics.includes(metricId)
+    || !/^\d{4}-\d{2}-\d{2}$/.test(String(date || ''))
+    || new Date(`${date}T00:00:00Z`).toISOString().slice(0, 10) !== date
+    || typeof releaseId !== 'string' || !releaseId || !/^[a-f0-9]{64}$/.test(releaseHash)) {
+    throw new Error('A valid date, scope, method, and complete data release pin are required for an assignment link.');
+  }
+  const url = new URL(href);
+  ['scenario', 'lab', 'swing', 'swingParty', 'projection', 'compare', 'compareSeats', 'compareArea', 'compareChanges', 'compareQuery', 'compareSort', 'compareCompatible', 'seat', 'party', 'region', 'q', 'researchDraft', 'storyDraft'].forEach((key) => url.searchParams.delete(key));
+  url.searchParams.set('view', 'discovery');
+  url.searchParams.set('election', '2024');
+  url.searchParams.set('discoveryDate', date);
+  url.searchParams.set('classScope', scope);
+  url.searchParams.set('classMetric', metricId);
+  url.searchParams.set('classMethod', CLASSROOM_DISCOVERY_METHOD);
+  url.searchParams.set('dataRelease', releaseId);
+  url.searchParams.set('dataHash', releaseHash);
+  return url.toString();
 }
 
 const HULL_SEATS = Object.freeze([

@@ -17,9 +17,13 @@ export default function ComparePanel({ election, seats, comparison, comparisonSe
   const [exportingPng, setExportingPng] = useState(false);
   const [pngExportStatus, setPngExportStatus] = useState('');
   const selectedPairs = useMemo(() => selectResearchPairs(model?.pairs || [], selectedPlaceIds), [model?.pairs, selectedPlaceIds]);
+  const storyHeadline = storyDraft.headline || '';
+  const storyAngle = storyDraft.angle || '';
+  const storyVerificationNotes = storyDraft.verificationNotes || '';
   const storyQuestion = storyDraft.question || '';
   const storyCaption = storyDraft.caption || '';
   const storyAltText = storyDraft.altText || '';
+  const briefingPinReady = Boolean(researchRelease?.releaseId && /^[a-f0-9]{64}$/.test(researchRelease?.contentHash || ''));
   const updateStoryDraft = (key, value) => onStoryDraftChange({ ...storyDraft, [key]: value });
   const privateStudyState = {
     view: 'compare', election: election?.id, compare: comparison?.id,
@@ -27,7 +31,11 @@ export default function ComparePanel({ election, seats, comparison, comparisonSe
     dataRelease: researchRelease?.releaseId || null,
     dataHash: researchRelease?.contentHash || null,
     methodVersion: RESEARCH_METHODS.comparison,
-    researchDraft: { question: storyQuestion, caption: storyCaption, altText: storyAltText },
+    newsroomMethodVersion: RESEARCH_METHODS.newsroomPack,
+    researchDraft: {
+      headline: storyHeadline, angle: storyAngle, verificationNotes: storyVerificationNotes,
+      question: storyQuestion, caption: storyCaption, altText: storyAltText,
+    },
   };
   const placeMatches = useMemo(() => placeSearch.trim() ? (model?.pairs || []).filter((pair) => !selectedPlaceIds.includes(pair.current.id)
     && [pair.current.name, pair.current.gss, pair.current.areaCode, pair.current.id]
@@ -43,6 +51,7 @@ export default function ComparePanel({ election, seats, comparison, comparisonSe
   const displayedParties = showAllParties ? model.parties : mainParties;
   const update = (patch) => onFilters({ ...filters, ...patch });
   const newsroomPack = () => makeNewsroomPack({
+    headline: storyHeadline, angle: storyAngle, verificationNotes: storyVerificationNotes,
     question: storyQuestion, caption: storyCaption, altText: storyAltText, pairs: selectedPairs,
     election, comparison, polls, pollingProvider: pollingData?.provider, pollingUpdatedAt: pollingData?.updatedAt, sourceCatalog: sources, manifest, researchRelease,
     replayUrl: typeof window === 'undefined' ? '' : window.location.href,
@@ -82,9 +91,9 @@ export default function ComparePanel({ election, seats, comparison, comparisonSe
       </label>
       {!model.sameBoundaries && <p className="boundary-warning">These elections use different constituency boundaries. Area totals can be compared, but no seat-by-seat changes are inferred.</p>}
       {model.sameBoundaries && <section className="research-story-builder" aria-labelledby="research-story-title">
-        <p className="comparison-eyebrow">Research workspace</p>
-        <h3 id="research-story-title">Build a sourced story</h3>
-        <p className="note">Choose 2-5 matched constituencies across England, Scotland, Wales and Northern Ireland where the same boundary vintage is available. Add a reporting question, caption and chart description. The signed-in pilot can save this draft privately; public replay links include released data selections and pins, never draft text.</p>
+        <p className="comparison-eyebrow">Newsroom Studio</p>
+        <h3 id="research-story-title">Build a reusable, sourced brief</h3>
+        <p className="note">Choose 2–5 matched constituencies across the available nations. Frame the reporting question, record the angle and checks, then export an editorial brief with the underlying comparison, source links, boundary notes and exact data pin. Save privately to reopen and revise. Public replay links carry the released selections and pins only, never draft text.</p>
         <label className="search research-place-search"><span>Find a constituency</span><input type="search" value={placeSearch} onChange={(event) => setPlaceSearch(event.target.value)} placeholder="Search name or area code" /></label>
         {placeMatches.length > 0 && <ul className="research-place-matches" aria-label="Matching constituencies to add">
           {placeMatches.map((pair) => <li key={pair.current.id}><button type="button" onClick={() => {
@@ -106,17 +115,29 @@ export default function ComparePanel({ election, seats, comparison, comparisonSe
           </table>
         </div>}
         <div className="research-story-fields">
+          <label>Working headline<input maxLength={180} value={storyHeadline} onChange={(event) => updateStoryDraft('headline', event.target.value)} placeholder="A short headline to test against the data" /></label>
           <label>Reporting question<textarea rows="2" maxLength={1000} value={storyQuestion} onChange={(event) => updateStoryDraft('question', event.target.value)} placeholder="What changed between these results, and where?" /></label>
+          <label>Story angle<textarea rows="2" maxLength={1000} value={storyAngle} onChange={(event) => updateStoryDraft('angle', event.target.value)} placeholder="What interpretation are you checking against the evidence?" /></label>
+          <label>Figures and source checks<textarea rows="2" maxLength={1000} value={storyVerificationNotes} onChange={(event) => updateStoryDraft('verificationNotes', event.target.value)} placeholder="Record which source rows or totals need verification before publication." /></label>
           <label>Chart caption<textarea rows="2" maxLength={1000} value={storyCaption} onChange={(event) => updateStoryDraft('caption', event.target.value)} placeholder="Summarise what the comparison shows." /></label>
           <label>Chart alternative text<textarea rows="2" maxLength={1000} value={storyAltText} onChange={(event) => updateStoryDraft('altText', event.target.value)} placeholder="Describe the main pattern for someone who cannot see the chart." /></label>
         </div>
+        <details className="briefing-preview">
+          <summary>Preview briefing and release pin</summary>
+          <h4>{storyHeadline || `${election.label} versus ${comparison.label}`}</h4>
+          <p><strong>Question:</strong> {storyQuestion || 'Add a reporting question.'}</p>
+          <p><strong>Angle to verify:</strong> {storyAngle || 'Add a proposed interpretation.'}</p>
+          <p><strong>Verification checks:</strong> {storyVerificationNotes || 'Add figures and source rows to verify.'}</p>
+          <p>Selected places: {selectedPairs.length ? selectedPairs.map(({ current }) => `${current.name} (${current.country || 'nation not reported'})`).join('; ') : 'none'}.</p>
+          <p>{briefingPinReady ? `Pinned data release ${researchRelease.releaseId}; SHA-256 ${researchRelease.contentHash}; methods ${RESEARCH_METHODS.newsroomPack} and ${RESEARCH_METHODS.comparison}.` : 'Waiting for a verified data release hash. Sourced brief export and private saving are unavailable until the release pin is ready.'}</p>
+        </details>
         <div className="research-story-actions">
-          <button type="button" className="primary-action" disabled={selectedPairs.length < 2} onClick={() => downloadNewsroomPack(newsroomPack())}>Download sourced story pack</button>
+          <button type="button" className="primary-action" disabled={selectedPairs.length < 2 || !briefingPinReady} onClick={() => downloadNewsroomPack(newsroomPack())}>Download sourced newsroom brief</button>
           <button type="button" className="secondary-action" disabled={selectedPairs.length < 2} onClick={() => downloadComparisonCsv(model, selectedPairs, election, comparison, { ...filters, changesOnly: false, query: 'selected story places' })}>Download selected places CSV</button>
           <button type="button" className="secondary-action" disabled={selectedPairs.length < 2} onClick={copyReplayLink}>Copy public replay link</button>
         </div>
         {replayMessage && <p className="note" role="status">{replayMessage}</p>}
-        <p className="note">CSV and PNG comparison exports remain available below. The optional polling references are national voting-intention observations; they are not local estimates. Save a private copy below if this pilot account is enabled.</p>
+        <p className="note">CSV and PNG comparison exports remain available below. The optional polling references are national voting-intention observations, not local estimates. Saving stores the selected data IDs and editorial draft privately under this signed-in account.</p>
         <PrivateScenarioLibrary currentState={privateStudyState} onOpen={onOpenPrivateSave} onMarkPrivate={onMarkPrivate} />
         {pollingData?.provider && <details className="comparison-sources research-polling-method">
           <summary>Polling archive source, freshness and method</summary>

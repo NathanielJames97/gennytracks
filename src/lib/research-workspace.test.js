@@ -27,6 +27,9 @@ describe('research workspace selection and source pack', () => {
       sourceUrl: 'https://example.test/poll', backtest: { targetElectionId: '2024' },
     }];
     const pack = makeNewsroomPack({
+      headline: 'Where did the constituency result change?',
+      angle: 'Compare the north and south seats before using a national explanation.',
+      verificationNotes: 'Check both candidate vote rows and confirm the notional boundary set.',
       question: 'What changed?', caption: 'Two seats change hands.', altText: 'Table of two seats.',
       pairs: [pair('1', true, null, 'England'), pair('2', false, 12, 'Northern Ireland')], election, comparison, polls,
       sourceCatalog: [{ id: 'commons', name: 'Commons Library', url: 'https://example.test/results', license: 'OGL', attribution: 'Source attribution.' }],
@@ -36,6 +39,11 @@ describe('research workspace selection and source pack', () => {
       replayUrl: 'https://example.test/?view=compare&compareSeats=1,2',
     });
     const markdown = newsroomPackToMarkdown(pack);
+    expect(pack.packageVersion).toBe('newsroom-brief-v2');
+    expect(markdown).toContain('# Where did the constituency result change?');
+    expect(markdown).toContain('Compare the north and south seats');
+    expect(markdown).toContain('confirm the notional boundary set');
+    expect(markdown).toContain('Key finding to verify');
     expect(markdown).toContain('Published notional estimate');
     expect(markdown).toContain('not declared');
     expect(markdown).toContain('Open Parliament Licence v3.0');
