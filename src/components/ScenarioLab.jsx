@@ -84,6 +84,41 @@ function useStoredRuns() {
   return [runs, save];
 }
 
+function compactShareVector(values, baseline) {
+  return Object.fromEntries(Object.entries(values || {}).filter(([party, value]) => (
+    Number.isFinite(Number(value)) && Math.abs(Number(value) - Number(baseline?.[party] || 0)) > 1e-10
+  )).map(([party, value]) => [party, Number(value)]));
+}
+
+function compactNamedRun(run, baselines, regionBaselines) {
+  const geography = run.geography || 'GB';
+  const compact = { ...run, shareEncoding: 'baseline-delta-v1' };
+  const baselineShares = baselines?.[geography]?.shares;
+  if (!baselineShares) return compact;
+  compact.requestedShareOverrides = compactShareVector(run.requestedShares || baselineShares, baselineShares);
+  const regionalOverrides = {};
+  Object.entries(run.regionalShares || {}).forEach(([region, shares]) => {
+    const regionalBase = regionBaselines?.[region]?.shares;
+    regionalOverrides[region] = regionalBase ? compactShareVector(shares, regionalBase) : { ...shares };
+  });
+  compact.regionalShareOverrides = regionalOverrides;
+  delete compact.requestedShares;
+  delete compact.regionalShares;
+  return compact;
+}
+
+function expandNamedRun(run, baseline, regionBaselines) {
+  const requestedShares = run.requestedShares || (run.shareEncoding === 'baseline-delta-v1'
+    ? { ...(baseline?.shares || {}), ...(run.requestedShareOverrides || {}) }
+    : baseline?.shares || {});
+  const regionalShares = run.regionalShares || (run.shareEncoding === 'baseline-delta-v1'
+    ? Object.fromEntries(Object.entries(run.regionalShareOverrides || {}).map(([region, overrides]) => [
+      region, { ...(regionBaselines?.[region]?.shares || {}), ...(overrides || {}) },
+    ]))
+    : {});
+  return { ...run, requestedShares, regionalShares };
+}
+
 function seatMarginVotes(seat) {
   const candidates = seat?.simulatedCandidates || [];
   if (candidates.length < 2) return null;
@@ -240,18 +275,19 @@ export default function ScenarioLab({
     if (releaseMismatch) return { run, error: 'This run is pinned to a different data release. Load that release before comparing it.' };
     const runGeography = run.geography || 'GB';
     const runBaseline = baselineByGeography?.[runGeography] || baseline;
+    const expandedRun = expandNamedRun(run, runBaseline, regionBaselines);
     try {
       const runSeats = simulatePartyShareScenario(seats, {
-        requestedShares: run.requestedShares || runBaseline?.shares,
+        requestedShares: expandedRun.requestedShares,
         baselineShares: runBaseline,
         geography: runGeography,
-        regionalShares: run.regionalShares || {},
+        regionalShares: expandedRun.regionalShares || {},
         regionalBaselineShares: regionBaselines,
-        seatOverrides: run.seatOverrides || {},
-        method: run.method || PARTY_SCENARIO_METHOD,
+        seatOverrides: expandedRun.seatOverrides || {},
+        method: expandedRun.method || PARTY_SCENARIO_METHOD,
       });
-      return { run, seats: runSeats, byId: new Map(runSeats.map((seat) => [seat.id, seat])), counts: calculateScenarioSeatCounts(runSeats, { geography: runGeography }) };
-    } catch (error) { return { run, error: error.message || 'This run cannot be allocated.' }; }
+      return { run: expandedRun, seats: runSeats, byId: new Map(runSeats.map((seat) => [seat.id, seat])), counts: calculateScenarioSeatCounts(runSeats, { geography: runGeography }) };
+    } catch (error) { return { run: expandedRun, error: error.message || 'This run cannot be allocated.' }; }
   }), [availableRuns, seats, baseline, baselineByGeography, regionBaselines, dataReleaseId, dataReleaseHash]);
   const runA = runResults.find((result) => result.run.id === runAId);
   const runB = runResults.find((result) => result.run.id === runBId);
@@ -266,11 +302,11 @@ export default function ScenarioLab({
     .map((party) => ({ party, a: runA.counts[party] || 0, b: runB.counts[party] || 0 })) : [];
   useEffect(() => {
     if (!runA?.run || !runB?.run) return;
-    const next = [runA.run, runB.run];
+    const next = [runA.run, runB.run].map((run) => compactNamedRun(run, baselineByGeography, regionBaselines));
     if (JSON.stringify(scenario.comparisonRuns || []) !== JSON.stringify(next)) {
       onChange({ ...scenario, comparisonRuns: next });
     }
-  }, [runA, runB, scenario.comparisonRuns, scenario, onChange]);
+  }, [runA, runB, scenario.comparisonRuns, scenario, onChange, baselineByGeography, regionBaselines]);
   useEffect(() => {
     if (inspectSeatId && scenario.inspectSeatId !== inspectSeatId) onChange({ ...scenario, inspectSeatId });
   }, [inspectSeatId, scenario.inspectSeatId, scenario, onChange]);
@@ -480,9 +516,11 @@ export default function ScenarioLab({
     };
     const next = replacingSaved ? namedRuns.map((run) => run.id === id ? snapshot : run) : [...namedRuns, snapshot].slice(-8);
     if (!saveNamedRuns(next)) { setRunSaveStatus('This browser could not save the named run.'); return false; }
+    const shareSnapshot = compactNamedRun(snapshot, baselineByGeography, regionBaselines);
+    const previousRun = runBId ? next.find((run) => run.id === runBId) : null;
     const comparisonRuns = replacingSaved
-      ? (scenario.comparisonRuns || []).map((run) => run.id === id ? snapshot : run)
-      : [...(runBId ? [next.find((run) => run.id === runBId)].filter(Boolean) : []), snapshot].slice(-2);
+      ? (scenario.comparisonRuns || []).map((run) => run.id === id ? shareSnapshot : run)
+      : [...(previousRun ? [compactNamedRun(previousRun, baselineByGeography, regionBaselines)] : []), shareSnapshot].slice(-2);
     onChange({ ...scenario, runName: name, dataReleaseId, dataReleaseHash, comparisonRuns });
     setSelectedRunId(id);
     if (!replacingSaved) {
@@ -680,6 +718,7 @@ export default function ScenarioLab({
       <details className="election-night-lab">
         <summary>Election Night Lab: win a seat without gaining votes nationally</summary>
         <p className="note"><strong>Hypothetical historical sandbox.</strong> Uses the declared 2024 Great Britain results, held valid-vote totals and the release shown above. Northern Ireland is excluded. Pair one transfer into a close seat with the same number of votes transferred back in another eligible seat. A 500-vote pool caps this exercise; no polling or calibrated probability is used.</p>
+        <p className="note">Election Night party choices, seat calls, reveal stage and optional what-if cards are not included in analytical share links. Named analytical runs below are saved with release pins and can be replayed from a copied link.</p>
         <div className="election-night-controls">
           <label>Party to gain a seat<select value={nightTargetParty} onChange={(event) => setNightTargetParty(event.target.value)}>{nightParties.map((party) => <option key={party}>{party}</option>)}</select></label>
           <label>Offset from this party<select value={nightCounterParty} onChange={(event) => setNightCounterParty(event.target.value)}>{nightParties.filter((party) => party !== nightTargetParty).map((party) => <option key={party}>{party}</option>)}</select></label>
