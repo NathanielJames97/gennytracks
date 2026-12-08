@@ -510,7 +510,7 @@ export default function ElectionLab({
       {!pinIsCurrent && (
         <div className="lab-error" role="alert">
           <p>This shared view is pinned to a different data release, model, or assumption set. The current v1 results are hidden to avoid silently changing the analysis.</p>
-          <button type="button" className="lab-secondary-action" onClick={() => applyLabState({ region: 'UK', journey: null, journeyStep: 0, sensitivity: sensitivityPin })}>Open the available v1 model</button>
+          <button type="button" className="lab-secondary-action" onClick={() => applyLabState({ sensitivity: sensitivityPin })}>Open the available v1 model</button>
         </div>
       )}
 

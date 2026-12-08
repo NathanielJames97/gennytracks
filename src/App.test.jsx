@@ -784,3 +784,47 @@ test('saves a private Lab scenario through its API and removes its inputs from t
   const saveCall = global.fetch.mock.calls.find(([url, options]) => url === '/api/private/scenarios' && options?.method === 'POST');
   expect(JSON.parse(saveCall[1].body)).toMatchObject({ name: savedRow.name, state: expect.any(Object) });
 }, 15000);
+
+test('opens an older private Lab save on the current model without losing its saved view', async () => {
+  window.history.replaceState({}, '', '/?view=lab');
+  mockPublicDataFiles();
+  const publicDataFetch = global.fetch;
+  const savedRow = {
+    id: 'legacy-lab-1', name: 'Earlier Lab run', releasePin: 'gennytracks-election-lab-v1/v1/v1',
+    updatedAt: Math.floor(Date.now() / 1000),
+    state: {
+      view: 'lab',
+      dataRelease: RESEARCH_RELEASE_POINTER.releaseId,
+      dataHash: RESEARCH_RELEASE_POINTER.contentHash,
+      lab: {
+        releaseId: 'gennytracks-election-lab-v1', modelVersion: 'v1', assumptionSetId: 'v1',
+        region: 'East Midlands', journey: 'story', journeyStep: 2,
+      },
+    },
+  };
+  const fetchMock = vi.fn((url, options) => {
+    if (url === '/api/private/scenarios') {
+      return Promise.resolve(new Response(JSON.stringify({ scenarios: [savedRow] }), {
+        headers: { 'Content-Type': 'application/json' },
+      }));
+    }
+    return publicDataFetch(url, options);
+  });
+  vi.stubGlobal('fetch', fetchMock);
+  global.fetch = fetchMock;
+
+  render(<App />);
+  fireEvent.click(await screen.findByRole('tab', { name: 'Election Lab' }));
+  expect(await screen.findByRole('heading', { name: 'Private saved scenarios' })).toBeInTheDocument();
+  const region = await screen.findByRole('combobox', { name: 'Inspect region' });
+  fireEvent.change(region, { target: { value: 'London' } });
+  expect(region.value).toBe('London');
+
+  fireEvent.click(await screen.findByRole('button', { name: 'Open and edit' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Open the available v1 model' }));
+  await waitFor(() => expect(screen.getByRole('combobox', { name: 'Inspect region' }).value).toBe('East Midlands'));
+  expect(screen.getByText('Compare six named boundaries')).toBeInTheDocument();
+  await waitFor(() => expect(new URLSearchParams(window.location.search).get('dataRelease')).toBe(RESEARCH_RELEASE_POINTER.releaseId));
+  expect(new URLSearchParams(window.location.search).get('dataHash')).toBe(RESEARCH_RELEASE_POINTER.contentHash);
+  expect(new URLSearchParams(window.location.search).get('view')).toBe('lab');
+}, 15000);
