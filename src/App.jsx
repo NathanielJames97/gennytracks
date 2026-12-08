@@ -59,7 +59,9 @@ function FitBounds({ electionId }) {
 function FlyToSeat({ seat }) {
   const map = useMap();
   useEffect(() => {
-    if (seat && Number.isFinite(seat.centre?.[0])) {
+    if (Array.isArray(seat?.centre)
+      && Number.isFinite(seat.centre[0]) && seat.centre[0] >= -90 && seat.centre[0] <= 90
+      && Number.isFinite(seat.centre[1]) && seat.centre[1] >= -180 && seat.centre[1] <= 180) {
       map.flyTo(seat.centre, Math.max(map.getZoom(), 10), { duration: 0.6 });
     }
   }, [map, seat]);
@@ -369,6 +371,7 @@ function ElectionApp() {
           geography: scenarioGeography,
           regionalShares: scenario.regionalShares || {},
           regionalBaselineShares: scenarioBaselineSet.regional,
+          seatOverrides: scenario.seatOverrides || {},
           method: scenario.method || PARTY_SCENARIO_METHOD,
         }),
         error: '',
@@ -376,7 +379,7 @@ function ElectionApp() {
     } catch (error) {
       return { seats: [], error: error.message || 'The selected allocation method could not fit these inputs.' };
     }
-  }, [scenarioBaseSeats, scenarioShares, scenarioBaseline, scenarioGeography, scenario.regionalShares, scenario.method, scenarioBaselineSet.regional]);
+  }, [scenarioBaseSeats, scenarioShares, scenarioBaseline, scenarioGeography, scenario.regionalShares, scenario.seatOverrides, scenario.method, scenarioBaselineSet.regional]);
   const scenarioSeats = scenarioProjection.seats;
   const scenarioError = scenarioProjection.error;
   const projectionAvailable = projection && !scenarioError;
@@ -783,6 +786,8 @@ function ElectionApp() {
     baseline={scenarioBaseline}
     regionBaselines={scenarioBaselineSet.regional}
     baselineByGeography={scenarioBaselineSet.byGeography}
+    dataReleaseId={effectiveDataReleaseId}
+    dataReleaseHash={effectiveDataReleaseHash}
     scenario={scenario}
     scenarioSeats={scenarioSeats}
     onChange={setScenario}

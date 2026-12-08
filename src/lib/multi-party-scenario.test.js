@@ -2,7 +2,9 @@ import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
 import {
   calculateBaselineShares, calculateScenarioSeatCounts, calculateScenarioShares,
-  isCompleteShareVector, NATIONAL_RAKE_SCENARIO_METHOD, simulatePartyShareScenario,
+  applyCandidateWithdrawal, applySeatDonorTransfer, applyTurnoutShock,
+  isCompleteShareVector, NATIONAL_RAKE_SCENARIO_METHOD,
+  PARTY_SCENARIO_METHOD, SEAT_DONOR_TRANSFER_METHOD, simulatePartyShareScenario,
 } from './multi-party-scenario';
 
 const rows = [
@@ -180,6 +182,164 @@ describe('multi-party scenario calculations', () => {
     expect(achieved.shares.Conservative).toBeCloseTo(96, 7);
     expect(result[0].simulatedPartyShares.Labour).toBeCloseTo(0.4, 7);
     expect(result[1].simulatedPartyShares.Conservative).toBeCloseTo(1, 7);
+  });
+
+  test('a local donor transfer conserves the seat share, reports rounded modelled votes and allows the winner to flip', () => {
+    const baseline = calculateBaselineShares(rows, { geography: 'GB' });
+    const result = simulatePartyShareScenario(rows, {
+      baselineShares: baseline,
+      requestedShares: baseline.shares,
+      geography: 'GB',
+      seatOverrides: { 'gb-1': { method: SEAT_DONOR_TRANSFER_METHOD, sourceParty: 'Labour', destinationParty: 'Conservative', points: 11 } },
+    });
+    const seat = result[0];
+    expect(seat.projectedParty).toBe('Conservative');
+    expect(seat.scenarioWinnerChanged).toBe(true);
+    expect(seat.scenarioSeatOverride.points).toBe(11);
+    expect(seat.simulatedCandidates.map((row) => row.share).reduce((sum, value) => sum + value, 0)).toBeCloseTo(1);
+    expect(seat.simulatedCandidates.reduce((sum, row) => sum + row.scenarioVotes, 0)).toBe(100);
+    expect(seat.majority).toBe(2);
+    const achieved = calculateScenarioShares(result, { geography: 'GB' });
+    expect(achieved.shares.Labour).toBeCloseTo(4.9, 1);
+  });
+
+  test('local tie follows declared candidate order and sub-tipping transfer leaves the winner unchanged', () => {
+    const baseline = calculateBaselineShares(rows, { geography: 'GB' });
+    const tie = simulatePartyShareScenario(rows, {
+      baselineShares: baseline, requestedShares: baseline.shares,
+      seatOverrides: { 'gb-1': { method: SEAT_DONOR_TRANSFER_METHOD, sourceParty: 'Labour', destinationParty: 'Conservative', points: 10 } },
+    });
+    expect(tie[0].simulatedCandidates[0].share).toBeCloseTo(0.5);
+    expect(tie[0].projectedParty).toBe('Labour');
+    const noFlip = simulatePartyShareScenario(rows, {
+      baselineShares: baseline, requestedShares: baseline.shares,
+      seatOverrides: { 'gb-1': { method: SEAT_DONOR_TRANSFER_METHOD, sourceParty: 'Labour', destinationParty: 'Conservative', points: 1 } },
+    });
+    expect(noFlip[0].projectedParty).toBe('Labour');
+    expect(noFlip[0].scenarioWinnerChanged).toBe(false);
+    expect(noFlip[0].majority).toBe(18);
+  });
+
+  test('local donor transfer rejects ineligible donors, unavailable support and NI targets in GB scope', () => {
+    const baseline = calculateBaselineShares(rows, { geography: 'GB' });
+    const make = (id, sourceParty, points) => simulatePartyShareScenario(rows, {
+      baselineShares: baseline, requestedShares: baseline.shares,
+      seatOverrides: { [id]: { method: SEAT_DONOR_TRANSFER_METHOD, sourceParty, destinationParty: 'Conservative', points } },
+    });
+    expect(() => make('gb-1', 'Green', 1)).toThrow(/declared candidates/);
+    expect(() => make('gb-1', 'Labour', 61)).toThrow(/available share/);
+    expect(() => make('ni-1', 'Independent', 1)).toThrow(/outside the selected GB scope/);
+  });
+
+  test('the seat tipping sweep applies equal transfers and reports every winner transition', () => {
+    const baseline = calculateBaselineShares(rows, { geography: 'GB' });
+    const seat = simulatePartyShareScenario(rows, { baselineShares: baseline, requestedShares: baseline.shares })[0];
+    const candidates = [0, 1, 5, 10, 11].map((points) => {
+      const output = applySeatDonorTransfer(seat.simulatedCandidates, { sourceParty: 'Labour', destinationParty: 'Conservative', points, validVotes: seat.validVotes });
+      return { points, winner: output[0].party };
+    });
+    expect(candidates.map((row) => row.winner)).toEqual(['Labour', 'Labour', 'Labour', 'Labour', 'Conservative']);
+    expect(() => applySeatDonorTransfer(seat.simulatedCandidates, { sourceParty: 'Green', destinationParty: 'Conservative', points: 1 })).toThrow(/declared candidates/);
+  });
+
+  test('the Election Night matched transfer can flip one seat while preserving every national party vote total', () => {
+    const gameSeats = [
+      { id: 'incoming', name: 'Incoming seat', country: 'England', partyGroup: 'Conservative', validVotes: 100, winnerVotes: 55, winnerShare: 0.55, majority: 10, member: 'Con candidate', candidates: [
+        { name: 'Con candidate', party: 'Conservative', partyGroup: 'Conservative', votes: 55 },
+        { name: 'Lab candidate', party: 'Labour', partyGroup: 'Labour', votes: 45 },
+      ] },
+      { id: 'offset', name: 'Offset seat', country: 'Scotland', partyGroup: 'Labour', validVotes: 900, winnerVotes: 540, winnerShare: 0.6, majority: 180, member: 'Lab candidate two', candidates: [
+        { name: 'Lab candidate two', party: 'Labour', partyGroup: 'Labour', votes: 540 },
+        { name: 'Con candidate two', party: 'Conservative', partyGroup: 'Conservative', votes: 360 },
+      ] },
+    ];
+    const baseline = calculateBaselineShares(gameSeats, { geography: 'GB' });
+    const before = simulatePartyShareScenario(gameSeats, { baselineShares: baseline, requestedShares: baseline.shares, geography: 'GB' });
+    const after = simulatePartyShareScenario(gameSeats, {
+      baselineShares: baseline, requestedShares: baseline.shares, geography: 'GB',
+      seatOverrides: {
+        incoming: { method: SEAT_DONOR_TRANSFER_METHOD, sourceParty: 'Conservative', destinationParty: 'Labour', points: 6 },
+        offset: { method: SEAT_DONOR_TRANSFER_METHOD, sourceParty: 'Labour', destinationParty: 'Conservative', points: 6 / 900 * 100 },
+      },
+    });
+    const beforeCounts = calculateScenarioSeatCounts(before, { geography: 'GB' });
+    const afterCounts = calculateScenarioSeatCounts(after, { geography: 'GB' });
+    const afterShares = calculateScenarioShares(after, { geography: 'GB' });
+    expect(beforeCounts.Labour).toBe(1);
+    expect(afterCounts.Labour).toBe(2);
+    expect(after[0].projectedParty).toBe('Labour');
+    expect(after[1].projectedParty).toBe('Labour');
+    expect(afterShares.validVotes).toBe(baseline.validVotes);
+    expect(afterShares.shares.Labour).toBeCloseTo(baseline.shares.Labour, 8);
+    expect(afterShares.shares.Conservative).toBeCloseTo(baseline.shares.Conservative, 8);
+  });
+
+  test('candidate withdrawal conserves valid votes across an explicit transfer and abstention split', () => {
+    const seat = {
+      id: 'three-way', name: 'Three-way seat', country: 'England', partyGroup: 'Labour', validVotes: 1000,
+      candidates: [
+        { name: 'Lab candidate', party: 'Labour', votes: 550 },
+        { name: 'Con candidate', party: 'Conservative', votes: 400 },
+        { name: 'Green candidate', party: 'Green', votes: 50 },
+      ],
+    };
+    const baseline = calculateBaselineShares([seat], { geography: 'GB' });
+    const simulated = simulatePartyShareScenario([seat], { baselineShares: baseline, requestedShares: baseline.shares })[0];
+    const result = applyCandidateWithdrawal(simulated, {
+      withdrawnParty: 'Labour', recipientParty: 'Conservative', transferPercent: 50, abstentionPercent: 50,
+    });
+    expect(result.simulatedCandidates.map((row) => row.party)).not.toContain('Labour');
+    expect(result.validVotes).toBeCloseTo(725);
+    expect(result.scenarioAdjustment.transferredVotes).toBeCloseTo(275);
+    expect(result.scenarioAdjustment.abstainedVotes).toBeCloseTo(275);
+    expect(result.simulatedCandidates.reduce((sum, row) => sum + row.share * result.validVotes, 0)).toBeCloseTo(result.validVotes);
+    expect(result.projectedParty).toBe('Conservative');
+    const allTransfer = applyCandidateWithdrawal(simulated, {
+      withdrawnParty: 'Labour', recipientParty: 'Conservative', transferPercent: 100, abstentionPercent: 0,
+    });
+    const allAbstain = applyCandidateWithdrawal(simulated, {
+      withdrawnParty: 'Labour', recipientParty: 'Conservative', transferPercent: 0, abstentionPercent: 100,
+    });
+    expect(allTransfer.validVotes).toBe(1000);
+    expect(allTransfer.scenarioAdjustment.abstainedVotes).toBe(0);
+    expect(allAbstain.validVotes).toBe(450);
+    expect(allAbstain.scenarioAdjustment.transferredVotes).toBe(0);
+    expect(() => applyCandidateWithdrawal(simulated, {
+      withdrawnParty: 'Labour', recipientParty: 'Conservative', transferPercent: 40, abstentionPercent: 40,
+    })).toThrow(/total exactly 100%/);
+    expect(() => applyCandidateWithdrawal(simulated, {
+      withdrawnParty: 'Labour', recipientParty: 'Reform UK', transferPercent: 50, abstentionPercent: 50,
+    })).toThrow(/declared candidates/);
+  });
+
+  test('turnout shock adds only eligible votes with an explicit composition and conserves the new valid total', () => {
+    const baseline = calculateBaselineShares(rows, { geography: 'GB' });
+    const simulated = simulatePartyShareScenario(rows, { baselineShares: baseline, requestedShares: baseline.shares })[0];
+    const result = applyTurnoutShock(simulated, {
+      additionalVotes: 100, partyComposition: { Labour: 50, Conservative: 50 },
+    });
+    expect(result.validVotes).toBe(200);
+    expect(result.simulatedCandidates[0].share * result.validVotes).toBeCloseTo(110);
+    expect(result.simulatedCandidates[1].share * result.validVotes).toBeCloseTo(90);
+    expect(result.simulatedCandidates.reduce((sum, row) => sum + row.share * result.validVotes, 0)).toBeCloseTo(200);
+    const tie = applyTurnoutShock(simulated, { additionalVotes: 20, partyComposition: { Labour: 0, Conservative: 100 } });
+    expect(tie.simulatedCandidates[0].share).toBeCloseTo(0.5);
+    expect(tie.simulatedCandidates[1].share).toBeCloseTo(0.5);
+    expect(tie.projectedParty).toBe('Labour');
+    expect(tie.majority).toBe(0);
+    const oddBallots = applyTurnoutShock(simulated, {
+      additionalVotes: 101, partyComposition: { Labour: 33, Conservative: 67 },
+    });
+    expect(oddBallots.validVotes).toBe(201);
+    expect(oddBallots.simulatedCandidates.reduce((sum, row) => sum + row.share * oddBallots.validVotes, 0)).toBeCloseTo(201);
+    expect(oddBallots.simulatedCandidates.find((row) => row.party === 'Labour').scenarioVotes).toBe(93);
+    expect(oddBallots.simulatedCandidates.find((row) => row.party === 'Conservative').scenarioVotes).toBe(108);
+    expect(() => applyTurnoutShock(simulated, {
+      additionalVotes: 100, partyComposition: { Labour: 60, Conservative: 30 },
+    })).toThrow(/total exactly 100%/);
+    expect(() => applyTurnoutShock(simulated, {
+      additionalVotes: 100, partyComposition: { Labour: 50, 'Not on ballot': 50 },
+    })).toThrow(/declared candidate/);
   });
 
 });

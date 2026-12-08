@@ -2,7 +2,8 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   calculateScenarioSeatCounts, calculateScenarioShares, compareScenarioSeatCounts,
   isCompleteShareVector, NATIONAL_RAKE_SCENARIO_METHOD, PARTY_SCENARIO_METHOD,
-  PARTY_SCENARIO_METHODS, shareVectorTotal, simulatePartyShareScenario,
+  PARTY_SCENARIO_METHODS, SEAT_DONOR_TRANSFER_METHOD, applySeatDonorTransfer,
+  applyCandidateWithdrawal, applyTurnoutShock, shareVectorTotal, simulatePartyShareScenario,
 } from '../lib/multi-party-scenario';
 import { num, pct, pp } from '../lib/analysis';
 
@@ -41,6 +42,15 @@ function seatCounts(seats, geography = 'GB') {
   return calculateScenarioSeatCounts(seats, { geography });
 }
 
+function electionNightSummary(seats) {
+  const totals = calculateScenarioShares(seats, { geography: 'GB' });
+  return {
+    validVotes: totals.validVotes,
+    votes: Object.fromEntries(Object.entries(totals.shares).map(([party, share]) => [party, share / 100 * totals.validVotes])),
+    seats: calculateScenarioSeatCounts(seats, { geography: 'GB' }),
+  };
+}
+
 function useStoredScenario() {
   const [stored, setStored] = useState(() => {
     try { return JSON.parse(window.localStorage.getItem('gennytracks-scenario-saved') || 'null'); }
@@ -56,9 +66,55 @@ function useStoredScenario() {
   return [stored, save];
 }
 
+function useStoredRuns() {
+  const [runs, setRuns] = useState(() => {
+    try {
+      const value = JSON.parse(window.localStorage.getItem('gennytracks-scenario-runs-v1') || '[]');
+      return Array.isArray(value) ? value.slice(-8) : [];
+    } catch { return []; }
+  });
+  const save = (value) => {
+    const next = (Array.isArray(value) ? value : []).slice(-8);
+    try {
+      window.localStorage.setItem('gennytracks-scenario-runs-v1', JSON.stringify(next));
+      setRuns(next);
+      return true;
+    } catch { return false; }
+  };
+  return [runs, save];
+}
+
+function seatMarginVotes(seat) {
+  const candidates = seat?.simulatedCandidates || [];
+  if (candidates.length < 2) return null;
+  return Math.round(Math.max(0, candidates[0].share - candidates[1].share) * (Number(seat.validVotes) || 0));
+}
+
+function ElectionNightEffect({ title, beforeSeat, afterSeat, before, after, parties }) {
+  if (!beforeSeat || !afterSeat || !before || !after) return null;
+  const partySet = [...new Set([...(parties || []), ...Object.keys(before.votes || {}), ...Object.keys(after.votes || {})])]
+    .sort((a, b) => a.localeCompare(b, 'en-GB'));
+  const marginBefore = seatMarginVotes(beforeSeat);
+  const marginAfter = seatMarginVotes(afterSeat);
+  const flipped = beforeSeat.projectedParty !== afterSeat.projectedParty;
+  const marginBeforeText = marginBefore === null ? 'no runner-up' : num(marginBefore) + ' votes';
+  const marginAfterText = marginAfter === null ? 'no runner-up' : num(marginAfter) + ' votes';
+  return <section className="election-night-effect" aria-label={title + ' results'}>
+    <h4>{title}: {beforeSeat.name}</h4>
+    <p>Winner: {beforeSeat.projectedParty} → {afterSeat.projectedParty}; {flipped ? 'seat flips' : 'no flip'}; modelled margin {marginBeforeText} → {marginAfterText}. Valid votes: {num(beforeSeat.validVotes)} → {num(afterSeat.validVotes)}.</p>
+    <p className="note">Independent one-seat what-if compared with the pinned 2024 baseline. Vote totals are modelled and rounded to whole votes.</p>
+    <div className="compare-table-wrap"><table className="compare-table"><caption>Great Britain totals before and after this separate card</caption><thead><tr><th scope="col">Party</th><th scope="col">Votes before</th><th scope="col">Votes after</th><th scope="col">Vote change</th><th scope="col">Seats before</th><th scope="col">Seats after</th></tr></thead><tbody>{partySet.map((party) => {
+      const beforeVotes = Math.round(before.votes[party] || 0);
+      const afterVotes = Math.round(after.votes[party] || 0);
+      const voteChange = afterVotes - beforeVotes;
+      return <tr key={party}><th scope="row">{party}</th><td className="num">{num(beforeVotes)}</td><td className="num">{num(afterVotes)}</td><td className="num">{voteChange > 0 ? '+' : ''}{num(voteChange)}</td><td className="num">{num(before.seats[party] || 0)}</td><td className="num">{num(after.seats[party] || 0)}</td></tr>;
+    })}</tbody></table></div>
+  </section>;
+}
+
 export default function ScenarioLab({
   election, seats, baseline, regionBaselines = {}, baselineByGeography = {}, scenario, scenarioSeats, onChange, onApply, applied,
-  canApplyMap = true, onSelectSeat, scenarioError = '',
+  canApplyMap = true, onSelectSeat, scenarioError = '', dataReleaseId = '', dataReleaseHash = '',
 }) {
   const [seatQuery, setSeatQuery] = useState('');
   const [region, setRegion] = useState('');
@@ -68,7 +124,35 @@ export default function ScenarioLab({
   const [sourceParty, setSourceParty] = useState('Labour');
   const [destinationParty, setDestinationParty] = useState('Conservative');
   const [transfer, setTransfer] = useState(4);
+  const [scenarioRunName, setScenarioRunName] = useState(scenario.runName || '');
+  const [selectedRunId, setSelectedRunId] = useState('');
+  const [runAId, setRunAId] = useState(scenario.comparisonRuns?.[0]?.id || '');
+  const [runBId, setRunBId] = useState(scenario.comparisonRuns?.[1]?.id || '');
+  const [activeOverrideId, setActiveOverrideId] = useState('');
+  const [inspectSeatId, setInspectSeatId] = useState(scenario.inspectSeatId || '');
+  const [sweepFrom, setSweepFrom] = useState(0);
+  const [sweepTo, setSweepTo] = useState(10);
+  const [nightTargetParty, setNightTargetParty] = useState('Labour');
+  const [nightCounterParty, setNightCounterParty] = useState('Conservative');
+  const [nightGainSeatId, setNightGainSeatId] = useState('');
+  const [nightOffsetSeatId, setNightOffsetSeatId] = useState('');
+  const [nightBudgetVotes, setNightBudgetVotes] = useState(500);
+  const [nightStage, setNightStage] = useState(0);
+  const [withdrawalEnabled, setWithdrawalEnabled] = useState(false);
+  const [withdrawalSeatId, setWithdrawalSeatId] = useState('');
+  const [withdrawnParty, setWithdrawnParty] = useState('');
+  const [withdrawalRecipient, setWithdrawalRecipient] = useState('');
+  const [withdrawalTransferPercent, setWithdrawalTransferPercent] = useState(40);
+  const [turnoutEnabled, setTurnoutEnabled] = useState(false);
+  const [turnoutSeatId, setTurnoutSeatId] = useState('');
+  const [turnoutPartyA, setTurnoutPartyA] = useState('');
+  const [turnoutPartyB, setTurnoutPartyB] = useState('');
+  const [turnoutVotes, setTurnoutVotes] = useState(500);
+  const [turnoutShareA, setTurnoutShareA] = useState(50);
+  const [runSaveStatus, setRunSaveStatus] = useState('');
+  const [runLoadMessage, setRunLoadMessage] = useState('');
   const [savedScenario, saveScenario] = useStoredScenario();
+  const [namedRuns, saveNamedRuns] = useStoredRuns();
   const method = scenario.method || PARTY_SCENARIO_METHOD;
   const methodInfo = PARTY_SCENARIO_METHODS.find((item) => item.id === method) || PARTY_SCENARIO_METHODS[0];
   const geography = scenario.geography || 'GB';
@@ -127,12 +211,14 @@ export default function ScenarioLab({
       return { inputs: inputs.requestedShares, seats: seatCounts(projection, geography)[destinationParty] || 0, flips: projection.filter((seat) => inScope(seat, geography) && seat.scenarioWinnerChanged).length };
     } catch (error) { return { inputs: inputs.requestedShares, seats: null, flips: null, error: error.message }; }
   }, [requestedShares, sourceParty, destinationParty, transfer, maxTransfer, seats, baseline, geography, scenario.regionalShares, regionBaselines, method]);
-  const savedCompatible = savedScenario?.geography === geography;
+  const savedPinned = Boolean(savedScenario?.dataReleaseId && savedScenario?.dataReleaseHash);
+  const savedReleaseMatches = savedPinned && savedScenario.dataReleaseId === dataReleaseId && savedScenario.dataReleaseHash === dataReleaseHash;
+  const savedCompatible = savedScenario?.geography === geography && savedReleaseMatches;
   const savedBaseline = baselineByGeography?.[geography] || baseline;
   const savedProjection = useMemo(() => savedCompatible && savedScenario?.requestedShares
     ? (() => {
       try {
-        return simulatePartyShareScenario(seats, { requestedShares: savedScenario.requestedShares, baselineShares: savedBaseline, geography, regionalShares: savedScenario.regionalShares || {}, regionalBaselineShares: regionBaselines, method: savedScenario.method || PARTY_SCENARIO_METHOD });
+        return simulatePartyShareScenario(seats, { requestedShares: savedScenario.requestedShares, baselineShares: savedBaseline, geography, regionalShares: savedScenario.regionalShares || {}, seatOverrides: savedScenario.seatOverrides || {}, regionalBaselineShares: regionBaselines, method: savedScenario.method || PARTY_SCENARIO_METHOD });
       } catch { return null; }
     })()
     : null, [savedCompatible, savedScenario, seats, savedBaseline, geography, regionBaselines]);
@@ -144,6 +230,304 @@ export default function ScenarioLab({
     .sort((a, b) => a.localeCompare(b, 'en-GB'))
     .map((party) => ({ party, current: counts.find((row) => row.party === party)?.projected || 0, saved: savedCount[party] || 0 }))
     : null;
+  const linkedRuns = Array.isArray(scenario.comparisonRuns) ? scenario.comparisonRuns : [];
+  const availableRuns = useMemo(() => [...new Map([...namedRuns, ...linkedRuns.slice(-2)].map((run) => [run.id, run])).values()], [namedRuns, linkedRuns]);
+  const runResults = useMemo(() => availableRuns.map((run) => {
+    if (!run.dataReleaseId || !run.dataReleaseHash) return { run, error: 'This run lacks a verified data-release ID and hash, so it cannot be replayed against the current results.' };
+    if (!dataReleaseId || !dataReleaseHash) return { run, error: 'The active verified data release ID or hash is not loaded, so this run cannot be compared yet.' };
+    const releaseMismatch = Boolean((run.dataReleaseId && dataReleaseId && run.dataReleaseId !== dataReleaseId)
+      || (run.dataReleaseHash && dataReleaseHash && run.dataReleaseHash !== dataReleaseHash));
+    if (releaseMismatch) return { run, error: 'This run is pinned to a different data release. Load that release before comparing it.' };
+    const runGeography = run.geography || 'GB';
+    const runBaseline = baselineByGeography?.[runGeography] || baseline;
+    try {
+      const runSeats = simulatePartyShareScenario(seats, {
+        requestedShares: run.requestedShares || runBaseline?.shares,
+        baselineShares: runBaseline,
+        geography: runGeography,
+        regionalShares: run.regionalShares || {},
+        regionalBaselineShares: regionBaselines,
+        seatOverrides: run.seatOverrides || {},
+        method: run.method || PARTY_SCENARIO_METHOD,
+      });
+      return { run, seats: runSeats, byId: new Map(runSeats.map((seat) => [seat.id, seat])), counts: calculateScenarioSeatCounts(runSeats, { geography: runGeography }) };
+    } catch (error) { return { run, error: error.message || 'This run cannot be allocated.' }; }
+  }), [availableRuns, seats, baseline, baselineByGeography, regionBaselines, dataReleaseId, dataReleaseHash]);
+  const runA = runResults.find((result) => result.run.id === runAId);
+  const runB = runResults.find((result) => result.run.id === runBId);
+  const runsComparable = Boolean(runA && runB && runA.seats && runB.seats
+    && runA.run.dataReleaseId && runA.run.dataReleaseHash
+    && runA.run.dataReleaseId === dataReleaseId && runA.run.dataReleaseHash === dataReleaseHash
+    && runA.run.geography === runB.run.geography
+    && runA.run.dataReleaseId === runB.run.dataReleaseId
+    && runA.run.dataReleaseHash === runB.run.dataReleaseHash);
+  const runComparisonRows = runsComparable ? [...new Set([...Object.keys(runA.counts), ...Object.keys(runB.counts)])]
+    .sort((a, b) => a.localeCompare(b, 'en-GB'))
+    .map((party) => ({ party, a: runA.counts[party] || 0, b: runB.counts[party] || 0 })) : [];
+  useEffect(() => {
+    if (!runA?.run || !runB?.run) return;
+    const next = [runA.run, runB.run];
+    if (JSON.stringify(scenario.comparisonRuns || []) !== JSON.stringify(next)) {
+      onChange({ ...scenario, comparisonRuns: next });
+    }
+  }, [runA, runB, scenario.comparisonRuns, scenario, onChange]);
+  useEffect(() => {
+    if (inspectSeatId && scenario.inspectSeatId !== inspectSeatId) onChange({ ...scenario, inspectSeatId });
+  }, [inspectSeatId, scenario.inspectSeatId, scenario, onChange]);
+  const runComparisonSeats = runsComparable ? (seats || []).filter((seat) => inScope(seat, runA.run.geography)) : scopedSeats;
+  const localOverrides = scenario.seatOverrides || {};
+  const localOverrideSeatId = localOverrides[activeOverrideId] ? activeOverrideId : (Object.keys(localOverrides)[0] || '');
+  const localOverride = localOverrides[localOverrideSeatId] || null;
+  const localOverrideSeat = baselineById.get(localOverrideSeatId) || null;
+  const currentOverrideSeat = (scenarioSeats || []).find((seat) => seat.id === localOverrideSeatId) || null;
+  const localParties = [...new Set((currentOverrideSeat?.simulatedCandidates || localOverrideSeat?.candidates || [])
+    .map((row) => row.party || row.partyGroup).filter(Boolean))];
+  const localSourceParty = localOverride?.sourceParty || localParties[0] || '';
+  const localDestinationParty = localOverride?.destinationParty || localParties.find((party) => party !== localSourceParty) || '';
+  const scenarioSeatsWithoutLocalOverride = useMemo(() => {
+    if (!localOverrideSeatId) return [];
+    try {
+      return simulatePartyShareScenario(seats, {
+        requestedShares, baselineShares: baseline, geography,
+        regionalShares: scenario.regionalShares || {}, regionalBaselineShares: regionBaselines,
+        method, seatOverrides: {},
+      });
+    } catch { return []; }
+  }, [localOverrideSeatId, seats, requestedShares, baseline, geography, scenario.regionalShares, regionBaselines, method]);
+  const localOverrideBaseSeat = scenarioSeatsWithoutLocalOverride.find((seat) => seat.id === localOverrideSeatId) || null;
+  const localSourceCurrentShare = (localOverrideBaseSeat?.simulatedCandidates || [])
+    .filter((row) => row.party === localSourceParty).reduce((sum, row) => sum + Number(row.share || 0), 0) * 100;
+  const localSourceAvailable = Math.max(0, localSourceCurrentShare);
+  const sweepMax = Math.min(100, localSourceAvailable);
+  const sweepStart = Math.max(0, Number(sweepFrom) || 0);
+  const sweepEnd = Math.max(0, Math.min(sweepMax, Number(sweepTo) || 0));
+  const localSweep = useMemo(() => {
+    if (!localOverrideSeatId || !localOverride || !localOverrideBaseSeat || sweepEnd < sweepStart) return { rows: [], changes: [], error: '' };
+    const steps = Math.round((sweepEnd - sweepStart) * 10);
+    if (steps > 2000) return { rows: [], changes: [], error: 'Choose an interval no wider than 200 points at 0.1-point steps.' };
+    const rows = [];
+    try {
+      for (let index = 0; index <= steps; index += 1) {
+        const points = Math.round((sweepStart + index / 10) * 10) / 10;
+        const candidates = applySeatDonorTransfer(localOverrideBaseSeat.simulatedCandidates, {
+          sourceParty: localOverride.sourceParty,
+          destinationParty: localOverride.destinationParty,
+          points,
+          validVotes: localOverrideBaseSeat.validVotes,
+        });
+        rows.push({ points, winner: candidates[0]?.party || '', marginVotes: Math.round(Math.max(0, (candidates[0]?.share || 0) - (candidates[1]?.share || 0)) * (Number(localOverrideBaseSeat.validVotes) || 0)), tied: Boolean(candidates[1] && Math.abs(candidates[0].share - candidates[1].share) < 1e-10) });
+      }
+      const changes = rows.slice(1).filter((row, index) => row.winner !== rows[index].winner)
+        .map((row, index) => ({ ...row, from: rows[rows.indexOf(row) - 1]?.winner || '' }));
+      return { rows, changes, error: '' };
+    } catch (error) { return { rows: [], changes: [], error: error.message || 'This interval is infeasible.' }; }
+  }, [localOverrideSeatId, localOverride, localOverrideBaseSeat, sweepStart, sweepEnd]);
+  const electionNightBaseline = baselineByGeography?.GB || calculateBaselineShares(seats, { geography: 'GB' });
+  const electionNightBaseSeats = useMemo(() => {
+    try {
+      return simulatePartyShareScenario(seats, {
+        requestedShares: electionNightBaseline.shares,
+        baselineShares: electionNightBaseline,
+        geography: 'GB',
+        method: PARTY_SCENARIO_METHOD,
+      });
+    } catch { return []; }
+  }, [seats, electionNightBaseline]);
+  const nightParties = useMemo(() => Object.keys(electionNightBaseline.shares || {}).sort((a, b) => a.localeCompare(b, 'en-GB')), [electionNightBaseline]);
+  useEffect(() => {
+    const nextTarget = nightParties.includes(nightTargetParty) ? nightTargetParty : (nightParties.includes('Labour') ? 'Labour' : nightParties[0] || '');
+    const nextCounter = nightParties.includes(nightCounterParty) && nightCounterParty !== nextTarget
+      ? nightCounterParty : (nightParties.find((party) => party !== nextTarget) || '');
+    if (nextTarget !== nightTargetParty) setNightTargetParty(nextTarget);
+    if (nextCounter !== nightCounterParty) setNightCounterParty(nextCounter);
+  }, [nightParties, nightTargetParty, nightCounterParty]);
+  const nightBudgetPool = 500;
+  const nightSeatCandidates = electionNightBaseSeats.filter((seat) => inScope(seat, 'GB') && seat.simulatedCandidates?.length > 1);
+  const nightIncomingOptions = nightSeatCandidates.filter((seat) => (
+    seat.simulatedCandidates[0]?.party === nightCounterParty
+    && seat.simulatedCandidates[1]?.party === nightTargetParty
+    && Number(seat.majority) < nightBudgetPool * 2
+  )).sort((a, b) => Number(a.majority) - Number(b.majority) || a.name.localeCompare(b.name, 'en-GB'));
+  const nightOffsetOptions = nightSeatCandidates.filter((seat) => (
+    seat.simulatedCandidates[0]?.party === nightTargetParty
+    && seat.simulatedCandidates[1]?.party === nightCounterParty
+    && Number(seat.majority) > nightBudgetPool * 2
+  )).sort((a, b) => Number(b.majority) - Number(a.majority) || a.name.localeCompare(b.name, 'en-GB'));
+  const nightGainSeat = nightIncomingOptions.find((seat) => seat.id === nightGainSeatId) || nightIncomingOptions[0] || null;
+  const nightOffsetSeat = nightOffsetOptions.find((seat) => seat.id === nightOffsetSeatId) || nightOffsetOptions[0] || null;
+  const nightCardSeatOptions = nightSeatCandidates.filter((seat) => (
+    new Set((seat.simulatedCandidates || []).map((row) => row.party)).size >= 2
+  )).sort((a, b) => a.name.localeCompare(b.name, 'en-GB'));
+  const withdrawalSeat = nightCardSeatOptions.find((seat) => seat.id === withdrawalSeatId) || nightCardSeatOptions[0] || null;
+  const withdrawalParties = [...new Set((withdrawalSeat?.simulatedCandidates || []).map((row) => row.party))];
+  const withdrawalCandidates = withdrawalSeat?.simulatedCandidates || [];
+  const fallbackWithdrawnParty = withdrawalCandidates[withdrawalCandidates.length - 1]?.party || '';
+  const activeWithdrawnParty = withdrawalParties.includes(withdrawnParty) ? withdrawnParty : fallbackWithdrawnParty;
+  const withdrawalRecipientOptions = withdrawalParties.filter((party) => party !== activeWithdrawnParty);
+  const activeWithdrawalRecipient = withdrawalRecipientOptions.includes(withdrawalRecipient)
+    ? withdrawalRecipient : (withdrawalSeat?.simulatedCandidates?.find((row) => row.party !== activeWithdrawnParty)?.party || '');
+  const turnoutSeat = nightCardSeatOptions.find((seat) => seat.id === turnoutSeatId) || nightCardSeatOptions[0] || null;
+  const turnoutParties = [...new Set((turnoutSeat?.simulatedCandidates || []).map((row) => row.party))];
+  const activeTurnoutPartyA = turnoutParties.includes(turnoutPartyA) ? turnoutPartyA : turnoutSeat?.simulatedCandidates?.[0]?.party || '';
+  const activeTurnoutPartyB = turnoutParties.includes(turnoutPartyB) && turnoutPartyB !== activeTurnoutPartyA
+    ? turnoutPartyB : (turnoutSeat?.simulatedCandidates?.find((row) => row.party !== activeTurnoutPartyA)?.party || '');
+  const nightResult = useMemo(() => {
+    if (!nightGainSeat || !nightOffsetSeat) return { error: 'No eligible seat pair for this party combination. Choose another party pair or use the national scenario controls.' };
+    if (nightGainSeat.id === nightOffsetSeat.id) return { error: 'Choose two different seats for the equal-and-opposite transfer.' };
+    const amount = Number(nightBudgetVotes);
+    if (!Number.isFinite(amount) || amount <= 0 || amount > nightBudgetPool) return { error: 'Choose a transfer amount from 1 to ' + nightBudgetPool + ' votes.' };
+    const incomingAvailable = nightGainSeat.simulatedCandidates.filter((row) => row.party === nightCounterParty).reduce((sum, row) => sum + row.share, 0) * nightGainSeat.validVotes;
+    const outgoingAvailable = nightOffsetSeat.simulatedCandidates.filter((row) => row.party === nightTargetParty).reduce((sum, row) => sum + row.share, 0) * nightOffsetSeat.validVotes;
+    if (amount > incomingAvailable || amount > outgoingAvailable) return { error: 'The chosen pair does not have enough votes in both eligible donor groups for this transfer amount.' };
+    const seatOverrides = {
+      [nightGainSeat.id]: { method: SEAT_DONOR_TRANSFER_METHOD, sourceParty: nightCounterParty, destinationParty: nightTargetParty, points: amount / nightGainSeat.validVotes * 100 },
+      [nightOffsetSeat.id]: { method: SEAT_DONOR_TRANSFER_METHOD, sourceParty: nightTargetParty, destinationParty: nightCounterParty, points: amount / nightOffsetSeat.validVotes * 100 },
+    };
+    try {
+      const projection = simulatePartyShareScenario(electionNightBaseSeats, {
+        requestedShares: electionNightBaseline.shares,
+        baselineShares: electionNightBaseline,
+        geography: 'GB',
+        method: PARTY_SCENARIO_METHOD,
+        seatOverrides,
+      });
+      const afterShares = calculateScenarioShares(projection, { geography: 'GB' });
+      const totalsUnchanged = Object.keys(electionNightBaseline.shares).every((party) => {
+        const before = Number(electionNightBaseline.shares[party] || 0) * electionNightBaseline.validVotes / 100;
+        const after = Number(afterShares.shares[party] || 0) * afterShares.validVotes / 100;
+        return Math.abs(after - before) < 1e-6;
+      });
+      return {
+        seats: projection,
+        byId: new Map(projection.map((seat) => [seat.id, seat])),
+        beforeCounts: calculateScenarioSeatCounts(electionNightBaseSeats, { geography: 'GB' }),
+        afterCounts: calculateScenarioSeatCounts(projection, { geography: 'GB' }),
+        beforeShares: electionNightBaseline.shares,
+        afterShares: afterShares.shares,
+        validVotes: electionNightBaseline.validVotes,
+        budgetUsed: amount,
+        budgetRemaining: nightBudgetPool - amount,
+        flips: projection.filter((seat) => inScope(seat, 'GB') && seat.scenarioWinnerChanged),
+        totalsUnchanged,
+        error: '',
+      };
+    } catch (error) { return { error: error.message || 'The matched transfer could not be applied.' }; }
+  }, [nightGainSeat, nightOffsetSeat, nightBudgetVotes, nightCounterParty, nightTargetParty, electionNightBaseSeats, electionNightBaseline]);
+  const withdrawalResult = useMemo(() => {
+    if (!withdrawalEnabled) return null;
+    if (!withdrawalSeat || !activeWithdrawnParty || !activeWithdrawalRecipient) return { error: 'Choose a constituency, a withdrawing party and an eligible recipient.' };
+    try {
+      const changedSeat = applyCandidateWithdrawal(withdrawalSeat, {
+        withdrawnParty: activeWithdrawnParty,
+        recipientParty: activeWithdrawalRecipient,
+        transferPercent: withdrawalTransferPercent,
+        abstentionPercent: 100 - withdrawalTransferPercent,
+      });
+      const projection = electionNightBaseSeats.map((seat) => seat.id === changedSeat.id ? changedSeat : seat);
+      return { seat: changedSeat, before: electionNightSummary(electionNightBaseSeats), after: electionNightSummary(projection), error: '' };
+    } catch (error) { return { error: error.message || 'The withdrawal scenario could not be applied.' }; }
+  }, [withdrawalEnabled, withdrawalSeat, activeWithdrawnParty, activeWithdrawalRecipient, withdrawalTransferPercent, electionNightBaseSeats]);
+  const turnoutResult = useMemo(() => {
+    if (!turnoutEnabled) return null;
+    if (!turnoutSeat || !activeTurnoutPartyA || !activeTurnoutPartyB || activeTurnoutPartyA === activeTurnoutPartyB) {
+      return { error: 'Choose a constituency and two different eligible parties for the added votes.' };
+    }
+    if (!Number.isSafeInteger(Number(turnoutVotes)) || Number(turnoutVotes) < 1 || Number(turnoutVotes) > 5000) {
+      return { error: 'Choose between 1 and 5,000 additional ballots.' };
+    }
+    try {
+      const share = Number(turnoutShareA);
+      const changedSeat = applyTurnoutShock(turnoutSeat, {
+        additionalVotes: Number(turnoutVotes),
+        partyComposition: { [activeTurnoutPartyA]: share, [activeTurnoutPartyB]: 100 - share },
+      });
+      const projection = electionNightBaseSeats.map((seat) => seat.id === changedSeat.id ? changedSeat : seat);
+      return { seat: changedSeat, before: electionNightSummary(electionNightBaseSeats), after: electionNightSummary(projection), error: '' };
+    } catch (error) { return { error: error.message || 'The turnout scenario could not be applied.' }; }
+  }, [turnoutEnabled, turnoutSeat, activeTurnoutPartyA, activeTurnoutPartyB, turnoutShareA, turnoutVotes, electionNightBaseSeats]);
+  useEffect(() => setNightStage(0), [nightTargetParty, nightCounterParty, nightGainSeatId, nightOffsetSeatId, nightBudgetVotes]);
+  const inspectSeat = runComparisonSeats.find((seat) => seat.id === inspectSeatId) || runComparisonSeats[0] || null;
+  const inspectBaseline = inspectSeat ? baselineById.get(inspectSeat.id) : null;
+  const inspectA = inspectSeat ? runA?.byId?.get(inspectSeat.id) : null;
+  const inspectB = inspectSeat ? runB?.byId?.get(inspectSeat.id) : null;
+  const inspectCurrent = inspectSeat ? (scenarioSeats || []).find((seat) => seat.id === inspectSeat.id) : null;
+  const candidateKey = (row) => String(row?.name || row?.party || row?.partyGroup || '') + '|' + String(row?.party || row?.partyGroup || '');
+  const inspectCandidateRows = (() => {
+    const actual = inspectBaseline?.candidates || [];
+    const current = inspectCurrent?.simulatedCandidates || [];
+    const a = inspectA?.simulatedCandidates || [];
+    const b = inspectB?.simulatedCandidates || [];
+    const all = [...actual, ...current, ...a, ...b];
+    return [...new Map(all.map((row) => [candidateKey(row), {
+      key: candidateKey(row), name: row.name || row.party || row.partyGroup || 'Candidate', party: row.party || row.partyGroup || 'Other',
+      declaredVotes: actual.find((item) => candidateKey(item) === candidateKey(row))?.votes,
+      currentVotes: current.find((item) => candidateKey(item) === candidateKey(row))?.scenarioVotes,
+      aVotes: a.find((item) => candidateKey(item) === candidateKey(row))?.scenarioVotes,
+      bVotes: b.find((item) => candidateKey(item) === candidateKey(row))?.scenarioVotes,
+    }])).values()];
+  })();
+  const saveNamedRun = (replace = false) => {
+    const name = scenarioRunName.trim();
+    if (!name) { setRunSaveStatus('Enter a name before saving.'); return false; }
+    if (!dataReleaseId || !dataReleaseHash) { setRunSaveStatus('The verified 2024 release ID and hash are not loaded; a reproducible run cannot be saved yet.'); return false; }
+    const replacingSaved = replace && namedRuns.some((run) => run.id === selectedRunId);
+    const id = replacingSaved ? selectedRunId : (window.crypto?.randomUUID?.() || String(Date.now()));
+    const snapshot = {
+      id, name, savedAt: new Date().toISOString(), dataReleaseId, dataReleaseHash,
+      electionId: '2024', method, geography, requestedShares: { ...requestedShares },
+      regionalShares: scenario.regionalShares || {}, seatOverrides: scenario.seatOverrides || {},
+      source: scenario.source || { kind: 'manual', label: 'Manual scenario' }, assumptions: scenario.assumptions || [],
+    };
+    const next = replacingSaved ? namedRuns.map((run) => run.id === id ? snapshot : run) : [...namedRuns, snapshot].slice(-8);
+    if (!saveNamedRuns(next)) { setRunSaveStatus('This browser could not save the named run.'); return false; }
+    const comparisonRuns = replacingSaved
+      ? (scenario.comparisonRuns || []).map((run) => run.id === id ? snapshot : run)
+      : [...(runBId ? [next.find((run) => run.id === runBId)].filter(Boolean) : []), snapshot].slice(-2);
+    onChange({ ...scenario, runName: name, dataReleaseId, dataReleaseHash, comparisonRuns });
+    setSelectedRunId(id);
+    if (!replacingSaved) {
+      if (runBId) setRunAId(runBId); else if (next.length > 1) setRunAId(next[next.length - 2].id);
+      setRunBId(id);
+    }
+    setRunSaveStatus((replacingSaved ? 'Updated ' : 'Saved ') + name + ' for release ' + (dataReleaseId || 'not pinned') + '.');
+    return true;
+  };
+  const loadNamedRun = (run) => {
+    if (!run.dataReleaseId || !run.dataReleaseHash) {
+      setRunLoadMessage('This run has no verified data-release ID and hash. It was not loaded against possibly newer data.');
+      return;
+    }
+    if ((run.dataReleaseId && dataReleaseId && run.dataReleaseId !== dataReleaseId)
+      || (run.dataReleaseHash && dataReleaseHash && run.dataReleaseHash !== dataReleaseHash)) {
+      setRunLoadMessage('This run is pinned to ' + (run.dataReleaseId || 'an earlier release') + '. Its archived input is not loaded here, so it was not substituted with the current release. Reopen its pinned share link when that archive is available.');
+      return;
+    }
+    setSelectedRunId(run.id);
+    setScenarioRunName(run.name || '');
+    setRunLoadMessage('Loaded ' + (run.name || 'named run') + ' with its pinned 2024 inputs.');
+    setActiveOverrideId(Object.keys(run.seatOverrides || {})[0] || '');
+    onChange({ ...scenario, method: run.method || PARTY_SCENARIO_METHOD, geography: run.geography || 'GB', requestedShares: run.requestedShares, regionalShares: run.regionalShares || {}, seatOverrides: run.seatOverrides || {}, source: run.source, assumptions: run.assumptions || [], runName: run.name || '', dataReleaseId: run.dataReleaseId, dataReleaseHash: run.dataReleaseHash });
+  };
+  const updateLocalOverride = (patch) => {
+    if (!localOverrideSeatId) return;
+    const next = { ...localOverrides };
+    if (patch?.remove) delete next[localOverrideSeatId];
+    else next[localOverrideSeatId] = { ...localOverride, method: SEAT_DONOR_TRANSFER_METHOD, ...patch };
+    onChange({ ...scenario, geography, seatOverrides: next });
+  };
+  const selectOverrideSeat = (seatId) => {
+    setActiveOverrideId(seatId);
+    if (!seatId || localOverrides[seatId]) return;
+    const currentSeat = (scenarioSeats || []).find((seat) => seat.id === seatId) || baselineById.get(seatId);
+    const candidateRows = currentSeat?.simulatedCandidates?.length ? currentSeat.simulatedCandidates : (currentSeat?.candidates || []).map((row) => ({ ...row, party: row.party || row.partyGroup, share: Number(row.votes || 0) / (Number(currentSeat?.validVotes) || 1) }));
+    const partiesWithVotes = [...new Set(candidateRows.filter((row) => Number(row.share) > 0).map((row) => row.party))];
+    const parties = [...new Set(candidateRows.map((row) => row.party).filter(Boolean))];
+    const source = partiesWithVotes[0] || parties[0] || '';
+    const destination = parties.find((party) => party && party !== source) || '';
+    const available = candidateRows.filter((row) => row.party === source).reduce((sum, row) => sum + Number(row.share || 0), 0) * 100;
+    const points = Math.min(1, available) || 0.5;
+    onChange({ ...scenario, seatOverrides: { ...localOverrides, [seatId]: { method: SEAT_DONOR_TRANSFER_METHOD, sourceParty: source, destinationParty: destination, points } } });
+  };
 
   const setShare = (party, value) => {
     onChange({
@@ -160,8 +544,8 @@ export default function ScenarioLab({
       ],
     });
   };
-  const saveCurrent = () => saveScenario({ method: scenario.method || 'uniform-party-delta-v1', geography, requestedShares, regionalShares: scenario.regionalShares || {}, savedAt: new Date().toISOString(), source: scenario.source || { kind: 'manual', label: 'Manual scenario' }, assumptions: scenario.assumptions || [] });
-  const changeGeography = (next) => onChange({ ...scenario, method, geography: next, requestedShares: null, regionalShares: {}, source: { kind: 'manual', id: 'baseline-' + next, label: '2024 ' + next + ' baseline' }, assumptions: ['Seats outside the selected geography stay at the 2024 baseline.'] });
+  const saveCurrent = () => saveScenario({ method: scenario.method || PARTY_SCENARIO_METHOD, geography, requestedShares, regionalShares: scenario.regionalShares || {}, seatOverrides: scenario.seatOverrides || {}, dataReleaseId, dataReleaseHash, runName: scenario.runName || '', savedAt: new Date().toISOString(), source: scenario.source || { kind: 'manual', label: 'Manual scenario' }, assumptions: scenario.assumptions || [] });
+  const changeGeography = (next) => onChange({ ...scenario, method, geography: next, requestedShares: null, regionalShares: {}, seatOverrides: {}, source: { kind: 'manual', id: 'baseline-' + next, label: '2024 ' + next + ' baseline' }, assumptions: ['Seats outside the selected geography stay at the 2024 baseline.'] });
   const toggleRegional = () => {
     const regionalShares = { ...(scenario.regionalShares || {}) };
     if (regionalEnabled) delete regionalShares[regionalCountry]; else regionalShares[regionalCountry] = { ...regionalBaseShares };
@@ -184,22 +568,74 @@ export default function ScenarioLab({
 
   if (!baseline || !seats?.length) return <p className="hint" role="status">Loading the 2024 constituency baseline…</p>;
 
+  const localOverrideEligibleSeats = scopedSeats.filter((seat) => Number(seat.validVotes) > 0
+    && new Set((seat.candidates || []).map((row) => row.partyGroup || row.party).filter(Boolean)).size > 1)
+    .sort((a, b) => a.name.localeCompare(b.name, 'en-GB'));
   return (
     <section className="scenario-lab">
       <p className="comparison-eyebrow">2024 constituency scenario workspace</p>
       <h2>Multi-party support and seats</h2>
       <p className="note">{methodInfo.description} This is a transparent allocation illustration, not a forecast.</p>
+      <p className="scenario-source">Reference: declared 2024 constituency results. Scenario votes, winners and margins are modelled with the 2024 candidate slates and valid-vote totals held fixed; no 2019 notional results are mixed into this baseline. Release: {dataReleaseId || 'release ID unavailable'}{dataReleaseHash ? ' / ' + dataReleaseHash.slice(0, 12) : ''}. {election?.sourceUrl && <a href={election.sourceUrl} target="_blank" rel="noreferrer">Source and release notes</a>}</p>
       {election?.id !== '2024' && <p className="boundary-warning">The workspace uses 2024 constituencies. Change the election selector to 2024 before applying this projection to the map.</p>}
       {scenario.source?.kind?.includes('poll') && <p className="scenario-source">Input: <a href={scenario.source.url} target="_blank" rel="noreferrer">{scenario.source.label || 'Polling snapshot'}</a> · {scenario.source.date}</p>}
       <label className="scenario-method-control">Allocation method<select aria-label="Allocation method" value={method} onChange={(event) => onChange({ ...scenario, method: event.target.value, assumptions: [] })}>{PARTY_SCENARIO_METHODS.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}</select></label>
       <label className="scenario-scope-control">Scenario scope<select value={geography} onChange={(event) => changeGeography(event.target.value)}><option value="GB">Great Britain · 632 seats</option><option value="NI">Northern Ireland · 18 seats</option><option value="UK">United Kingdom · 650 seats</option></select></label>
-      {scenarioError && <p className="scenario-model-error" role="alert">{scenarioError} The current inputs have no calibrated projection; change the party shares or use the uniform-change method.</p>}
+      {scenarioError && <p className="scenario-model-error" role="alert">{scenarioError} The current assumptions cannot be allocated. Check input totals, declared candidate eligibility and donor capacity; correct or remove the infeasible assumption.</p>}
       <div className="scenario-summary-grid">
         <div><strong>{num(scopedSeats.length)}</strong><span>{geographyLabel} seats</span></div>
         <div><strong>{scenarioError ? '—' : num(changedSeats)}</strong><span>projected winner changes</span></div>
         <div><strong>{scenarioError ? '—' : num((counts.find((row) => row.party === 'Labour') || {}).projected || 0)}</strong><span>projected Labour seats</span></div>
         <div><strong>{complete ? shareTotal.toFixed(1) + '%' : 'Incomplete'}</strong><span>requested share total</span></div>
       </div>
+      <section className="scenario-run-workspace" aria-labelledby="scenario-runs-heading">
+        <h3 className="sub" id="scenario-runs-heading">Named scenario runs</h3>
+        <p className="note">Save editable input snapshots, then compare their seat totals and a constituency calculation. Runs stay in this browser. Each new run records the active 2024 data-release ID and hash.</p>
+        <div className="scenario-run-toolbar">
+          <label>Run name<input type="text" maxLength="72" value={scenarioRunName} onChange={(event) => setScenarioRunName(event.target.value)} placeholder="e.g. Uniform change, then local transfer" /></label>
+          <button type="button" className="secondary-action" disabled={!scenarioRunName.trim() || !dataReleaseId || !dataReleaseHash} onClick={() => saveNamedRun(false)}>Save as new run</button>
+          <button type="button" className="secondary-action" disabled={!selectedRunId || !scenarioRunName.trim() || !dataReleaseId || !dataReleaseHash} onClick={() => saveNamedRun(true)}>Update loaded run</button>
+        </div>
+        {namedRuns.length > 0 && <ul className="scenario-run-list" aria-label="Saved scenario runs">
+          {namedRuns.map((run) => <li key={run.id}>
+            <span><strong>{run.name}</strong><small>{run.method || PARTY_SCENARIO_METHOD} � {run.geography || 'GB'} � {run.dataReleaseId || 'legacy run without a data pin'}</small></span>
+            <button type="button" className="link" disabled={Boolean(!run.dataReleaseId || !run.dataReleaseHash || (run.dataReleaseId && dataReleaseId && run.dataReleaseId !== dataReleaseId) || (run.dataReleaseHash && dataReleaseHash && run.dataReleaseHash !== dataReleaseHash))} onClick={() => loadNamedRun(run)}>Load to edit</button>
+            <button type="button" className="link" aria-label={'Remove saved run ' + run.name} onClick={() => {
+              const next = namedRuns.filter((item) => item.id !== run.id);
+              saveNamedRuns(next);
+              if (selectedRunId === run.id) setSelectedRunId('');
+              if (runAId === run.id) setRunAId('');
+              if (runBId === run.id) setRunBId('');
+            }}>Remove</button>
+          </li>)}
+        </ul>}
+        {runSaveStatus && <p className="note" role="status">{runSaveStatus}</p>}
+        {runLoadMessage && <p className="note" role="status">{runLoadMessage}</p>}
+        {availableRuns.length >= 2 && <details className="scenario-run-comparison">
+          <summary>Compare named runs and inspect a seat calculation</summary>
+          <div className="scenario-run-pickers">
+            <label>Run A<select value={runAId} onChange={(event) => setRunAId(event.target.value)}><option value="">Choose a run</option>{availableRuns.map((run) => <option key={run.id} value={run.id}>{run.name}</option>)}</select></label>
+            <label>Run B<select value={runBId} onChange={(event) => setRunBId(event.target.value)}><option value="">Choose a run</option>{availableRuns.map((run) => <option key={run.id} value={run.id}>{run.name}</option>)}</select></label>
+          </div>
+          {(runA?.error || runB?.error) && <p className="scenario-model-error" role="status">{runA?.error || runB?.error}</p>}
+          {runA && runB && !runsComparable && !runA.error && !runB.error && <p className="note">Choose two runs pinned to the same 2024 release and geography. Great Britain scope excludes Northern Ireland.</p>}
+          {runsComparable && <>
+            <p className="note">{runA.run.geography === 'NI' ? 'Northern Ireland, 18 seats' : runA.run.geography === 'GB' ? 'Great Britain, 632 seats; Northern Ireland held at the declared baseline' : 'United Kingdom, 650 seats; NI seats are included only through their own declared 2024 constituency votes'} � release {runA.run.dataReleaseId}</p>
+            <div className="compare-table-wrap"><table className="compare-table"><caption>Projected seat totals by named run</caption><thead><tr><th scope="col">Party</th><th scope="col">{runA.run.name}</th><th scope="col">{runB.run.name}</th><th scope="col">B minus A</th></tr></thead><tbody>{runComparisonRows.map((row) => <tr key={row.party}><th scope="row">{row.party}</th><td className="num">{num(row.a)}</td><td className="num">{num(row.b)}</td><td className="num">{row.b - row.a > 0 ? '+' : ''}{num(row.b - row.a)}</td></tr>)}</tbody></table></div>
+            <label className="scenario-control">Inspect constituency<select value={inspectSeat?.id || ''} onChange={(event) => setInspectSeatId(event.target.value)}>{scopedSeats.map((seat) => <option key={seat.id} value={seat.id}>{seat.name} � {seat.region || seat.country}</option>)}</select></label>
+            {inspectSeat && <div className="scenario-seat-calculation">
+              <h4>{inspectSeat.name}</h4>
+              <p className="note">Declared 2024: {inspectBaseline?.member || inspectBaseline?.partyGroup} ({inspectBaseline?.partyGroup}), margin {num(inspectBaseline?.majority)} votes. Current editor: {inspectCurrent?.simulatedCandidates?.[0]?.party || inspectCurrent?.projectedParty} � {num(seatMarginVotes(inspectCurrent))} modelled margin votes.</p>
+              <p className="note">{runA.run.name}: {inspectA?.simulatedCandidates?.[0]?.party || 'no result'} � {num(seatMarginVotes(inspectA))} modelled margin votes; {runA.run.seatOverrides?.[inspectSeat.id] ? 'local donor transfer: ' + runA.run.seatOverrides[inspectSeat.id].points + ' points from ' + runA.run.seatOverrides[inspectSeat.id].sourceParty + ' to ' + runA.run.seatOverrides[inspectSeat.id].destinationParty : PARTY_SCENARIO_METHODS.find((item) => item.id === runA.run.method)?.label || runA.run.method}.</p>
+              <p className="note">{runB.run.name}: {inspectB?.simulatedCandidates?.[0]?.party || 'no result'} � {num(seatMarginVotes(inspectB))} modelled margin votes; {runB.run.seatOverrides?.[inspectSeat.id] ? 'local donor transfer: ' + runB.run.seatOverrides[inspectSeat.id].points + ' points from ' + runB.run.seatOverrides[inspectSeat.id].sourceParty + ' to ' + runB.run.seatOverrides[inspectSeat.id].destinationParty : PARTY_SCENARIO_METHODS.find((item) => item.id === runB.run.method)?.label || runB.run.method}.</p>
+              <div className="compare-table-wrap"><table className="compare-table"><caption>Declared and modelled candidate votes in {inspectSeat.name}</caption><thead><tr><th scope="col">Candidate</th><th scope="col">Party</th><th scope="col">Declared 2024 votes</th><th scope="col">Current scenario votes</th><th scope="col">{runA.run.name}</th><th scope="col">{runB.run.name}</th></tr></thead><tbody>{inspectCandidateRows.map((row) => <tr key={row.key}><th scope="row">{row.name}</th><td>{row.party}</td><td className="num">{row.declaredVotes === undefined ? '�' : num(row.declaredVotes)}</td><td className="num">{row.currentVotes === undefined ? '�' : num(row.currentVotes)}</td><td className="num">{row.aVotes === undefined ? '�' : num(row.aVotes)}</td><td className="num">{row.bVotes === undefined ? '�' : num(row.bVotes)}</td></tr>)}</tbody></table></div>
+              <p className="note">{runA.run.name}: {inspectA?.scenarioWinnerChanged ? 'winner flips from ' + inspectBaseline?.partyGroup + ' to ' + inspectA.projectedParty : 'no winner flip; ' + (inspectA?.projectedParty || 'no result') + ' holds the seat'}. {runB.run.name}: {inspectB?.scenarioWinnerChanged ? 'winner flips from ' + inspectBaseline?.partyGroup + ' to ' + inspectB.projectedParty : 'no winner flip; ' + (inspectB?.projectedParty || 'no result') + ' holds the seat'}.</p>
+              <p className="note">Scenario votes are rounded from modelled candidate shares with the declared valid-vote total held fixed. A tie follows the source candidate order. These are deterministic illustrations, not probability estimates.</p>
+              <button type="button" className="link" onClick={() => onSelectSeat?.(inspectA || inspectB || inspectBaseline)}>Open this seat in the map</button>
+            </div>}
+          </>}
+        </details>}
+      </section>
       <div className="scenario-input-header">
         <h3 className="sub">{geographyLabel} vote-share inputs</h3>
         <button type="button" className="link" onClick={() => onChange({
@@ -241,6 +677,105 @@ export default function ScenarioLab({
       </details>}
       <h3 className="sub">Seat sensitivity · transfer support</h3>
       <p className="note">Move points from one party to another while holding each input vector at 100%. The same transfer is applied to active country overrides, capped by the source party’s share in each vector. This is a sensitivity control, not a probability range.</p>
+      <details className="election-night-lab">
+        <summary>Election Night Lab: win a seat without gaining votes nationally</summary>
+        <p className="note"><strong>Hypothetical historical sandbox.</strong> Uses the declared 2024 Great Britain results, held valid-vote totals and the release shown above. Northern Ireland is excluded. Pair one transfer into a close seat with the same number of votes transferred back in another eligible seat. A 500-vote pool caps this exercise; no polling or calibrated probability is used.</p>
+        <div className="election-night-controls">
+          <label>Party to gain a seat<select value={nightTargetParty} onChange={(event) => setNightTargetParty(event.target.value)}>{nightParties.map((party) => <option key={party}>{party}</option>)}</select></label>
+          <label>Offset from this party<select value={nightCounterParty} onChange={(event) => setNightCounterParty(event.target.value)}>{nightParties.filter((party) => party !== nightTargetParty).map((party) => <option key={party}>{party}</option>)}</select></label>
+          <label>Receiving seat<select value={nightGainSeat?.id || ''} onChange={(event) => setNightGainSeatId(event.target.value)}><option value="">Choose an eligible seat</option>{nightIncomingOptions.map((seat) => <option key={seat.id} value={seat.id}>{seat.name} - {seat.region || seat.country}</option>)}</select></label>
+          <label>Offsetting seat<select value={nightOffsetSeat?.id || ''} onChange={(event) => setNightOffsetSeatId(event.target.value)}><option value="">Choose an eligible seat</option>{nightOffsetOptions.map((seat) => <option key={seat.id} value={seat.id}>{seat.name} - {seat.region || seat.country}</option>)}</select></label>
+        </div>
+        <label className="scenario-control">Matched transfer: {num(nightBudgetVotes)} votes each way from a {num(nightBudgetPool)}-vote pool
+          <input type="range" min="1" max={nightBudgetPool} step="1" value={nightBudgetVotes} onChange={(event) => setNightBudgetVotes(Number(event.target.value))} />
+        </label>
+        <p className="note">Eligible receiving seats: {num(nightIncomingOptions.length)} where {nightCounterParty} leads {nightTargetParty} by fewer than {num(nightBudgetPool * 2)} votes and both candidates stood. Eligible offset seats: {num(nightOffsetOptions.length)} where {nightTargetParty} leads by more than {num(nightBudgetPool * 2)} votes. Seat pairs must differ.</p>
+        {nightResult.error && <p className="scenario-model-error" role="status">{nightResult.error}</p>}
+        {nightStage === 0 && !nightResult.error && <button type="button" className="primary-action" onClick={() => setNightStage(1)}>Reveal first seat call</button>}
+        {nightStage >= 1 && nightResult.seats && <div className="election-night-call" aria-live="polite">
+          <h4>First call: {nightGainSeat.name}</h4>
+          <p>Matched transfer: {nightCounterParty} to {nightTargetParty}. Winner: {nightResult.byId.get(nightGainSeat.id)?.projectedParty}; {nightResult.byId.get(nightGainSeat.id)?.scenarioWinnerChanged ? 'seat flips' : 'no flip'}; projected margin {num(seatMarginVotes(nightResult.byId.get(nightGainSeat.id)))} modelled votes.</p>
+          {nightStage === 1 && <><p className="note">The paired national total remains hidden until the equal-and-opposite seat call is revealed.</p><button type="button" className="primary-action" onClick={() => setNightStage(2)}>Reveal offsetting seat</button></>}
+        </div>}
+        {nightStage >= 2 && nightResult.seats && <div className="election-night-results" aria-live="polite">
+          <div className="election-night-call"><h4>Offsetting call: {nightOffsetSeat.name}</h4><p>Matched transfer: {nightTargetParty} to {nightCounterParty}. Winner: {nightResult.byId.get(nightOffsetSeat.id)?.projectedParty}; {nightResult.byId.get(nightOffsetSeat.id)?.scenarioWinnerChanged ? 'seat flips' : 'no flip'}; projected margin {num(seatMarginVotes(nightResult.byId.get(nightOffsetSeat.id)))} modelled votes.</p></div>
+          <p className={nightResult.totalsUnchanged && (nightResult.afterCounts[nightTargetParty] || 0) > (nightResult.beforeCounts[nightTargetParty] || 0) ? 'share-total valid' : 'share-total'} role="status">{nightResult.totalsUnchanged ? ((nightResult.afterCounts[nightTargetParty] || 0) - (nightResult.beforeCounts[nightTargetParty] || 0) > 0 ? nightTargetParty + ' gains ' + num((nightResult.afterCounts[nightTargetParty] || 0) - (nightResult.beforeCounts[nightTargetParty] || 0)) + ' seat(s) with no national vote gain.' : 'National party vote totals are unchanged, but the target party does not net a seat gain.') : 'National totals changed beyond the rounding tolerance; do not treat this transfer as vote-neutral.'}</p>
+          <p className="note">Budget used: {num(nightResult.budgetUsed)} of {num(nightBudgetPool)} matched votes. Remaining: {num(nightResult.budgetRemaining)}. Every constituency keeps its valid-vote total; the exact same vote count moves in the opposite direction in the second seat.</p>
+          <h4>All seat calls</h4>
+          {nightResult.flips.length ? <ul className="scenario-tipping-list">{nightResult.flips.map((seat) => <li key={seat.id}>{seat.name}: {seat.scenarioBaselineParty} to {seat.projectedParty}; margin {num(seatMarginVotes(seat))} modelled votes.</li>)}</ul> : <p className="note">No seat flips in this transfer pair.</p>}
+          <div className="compare-table-wrap"><table className="compare-table"><caption>Great Britain national totals before and after the matched transfer</caption><thead><tr><th scope="col">Party</th><th scope="col">2024 declared votes</th><th scope="col">Scenario votes</th><th scope="col">Seat change</th></tr></thead><tbody>{nightParties.map((party) => {
+            const beforeVotes = Math.round((Number(nightResult.beforeShares[party] || 0) / 100) * nightResult.validVotes);
+            const afterVotes = Math.round((Number(nightResult.afterShares[party] || 0) / 100) * nightResult.validVotes);
+            const seatsChange = (nightResult.afterCounts[party] || 0) - (nightResult.beforeCounts[party] || 0);
+            return <tr key={party}><th scope="row">{party}</th><td className="num">{num(beforeVotes)}</td><td className="num">{num(afterVotes)}</td><td className="num">{seatsChange > 0 ? '+' : ''}{num(seatsChange)}</td></tr>;
+          })}</tbody></table></div>
+          <p className="note">National vote totals are calculated from the unrounded modelled vote shares and displayed to the nearest vote. This historical sandbox does not alter the analytical scenario currently shown on the map.</p>
+          <button type="button" className="secondary-action" onClick={() => setNightStage(0)}>Reset staged reveal</button>
+        </div>}
+        <fieldset className="election-night-card">
+          <legend>Candidate withdrawal — separate what-if</legend>
+          <label className="election-night-toggle"><input type="checkbox" checked={withdrawalEnabled} onChange={(event) => setWithdrawalEnabled(event.target.checked)} /> Apply this independent scenario card</label>
+          <p className="note">Remove a declared party candidate in one Great Britain seat. Choose what share of that candidate’s modelled votes transfers to another party; the remainder explicitly abstains. This card is separate from the staged matched-transfer challenge and the turnout card.</p>
+          {withdrawalEnabled && <>
+            <div className="election-night-controls">
+              <label>Constituency<select value={withdrawalSeat?.id || ''} onChange={(event) => setWithdrawalSeatId(event.target.value)}>{nightCardSeatOptions.map((seat) => <option key={seat.id} value={seat.id}>{seat.name} — {seat.region || seat.country}</option>)}</select></label>
+              <label>Withdrawing party<select value={activeWithdrawnParty} onChange={(event) => setWithdrawnParty(event.target.value)}>{withdrawalParties.map((party) => <option key={party}>{party}</option>)}</select></label>
+              <label>Recipient party<select value={activeWithdrawalRecipient} onChange={(event) => setWithdrawalRecipient(event.target.value)}>{withdrawalRecipientOptions.map((party) => <option key={party}>{party}</option>)}</select></label>
+              <label>Votes received by {activeWithdrawalRecipient}<span className="election-night-slider-value">{num(withdrawalTransferPercent)}%</span><input type="range" min="0" max="100" step="1" value={withdrawalTransferPercent} onChange={(event) => setWithdrawalTransferPercent(Number(event.target.value))} /></label>
+            </div>
+            <p className="note">Explicit split: {num(withdrawalTransferPercent)}% transfers to {activeWithdrawalRecipient}; {num(100 - withdrawalTransferPercent)}% abstains. Percentages are apportioned to whole votes; the card applies this to the selected seat only.</p>
+            {withdrawalResult?.error ? <p className="scenario-model-error" role="status">{withdrawalResult.error}</p> : <ElectionNightEffect title="Candidate withdrawal" beforeSeat={withdrawalSeat} afterSeat={withdrawalResult?.seat} before={withdrawalResult?.before} after={withdrawalResult?.after} parties={nightParties} />}
+          </>}
+        </fieldset>
+        <fieldset className="election-night-card">
+          <legend>Turnout shock — separate what-if</legend>
+          <label className="election-night-toggle"><input type="checkbox" checked={turnoutEnabled} onChange={(event) => setTurnoutEnabled(event.target.checked)} /> Apply this independent scenario card</label>
+          <p className="note">Add an explicit number of ballots in one Great Britain seat, with the new votes split only between two parties whose candidates stood there. This does not infer turnout behaviour and is not combined with the withdrawal or matched-transfer cards.</p>
+          {turnoutEnabled && <>
+            <div className="election-night-controls">
+              <label>Constituency<select value={turnoutSeat?.id || ''} onChange={(event) => setTurnoutSeatId(event.target.value)}>{nightCardSeatOptions.map((seat) => <option key={seat.id} value={seat.id}>{seat.name} — {seat.region || seat.country}</option>)}</select></label>
+              <label>Additional ballots<input type="number" min="1" max="5000" step="1" value={turnoutVotes} onChange={(event) => setTurnoutVotes(event.target.value === '' ? '' : Number(event.target.value))} /></label>
+              <label>First eligible party<select value={activeTurnoutPartyA} onChange={(event) => setTurnoutPartyA(event.target.value)}>{turnoutParties.map((party) => <option key={party}>{party}</option>)}</select></label>
+              <label>Second eligible party<select value={activeTurnoutPartyB} onChange={(event) => setTurnoutPartyB(event.target.value)}>{turnoutParties.filter((party) => party !== activeTurnoutPartyA).map((party) => <option key={party}>{party}</option>)}</select></label>
+              <label className="election-night-composition">Share of new votes for {activeTurnoutPartyA}<span className="election-night-slider-value">{num(turnoutShareA)}%</span><input type="range" min="0" max="100" step="1" value={turnoutShareA} onChange={(event) => setTurnoutShareA(Number(event.target.value))} /></label>
+            </div>
+            <p className="note">New-vote composition: {activeTurnoutPartyA} {num(turnoutShareA)}% ({num(Math.round(Number(turnoutVotes || 0) * turnoutShareA / 100))} votes); {activeTurnoutPartyB} {num(100 - turnoutShareA)}% ({num(Number(turnoutVotes || 0) - Math.round(Number(turnoutVotes || 0) * turnoutShareA / 100))} votes). Totals add to the chosen number of ballots.</p>
+            {turnoutResult?.error ? <p className="scenario-model-error" role="status">{turnoutResult.error}</p> : <ElectionNightEffect title="Turnout shock" beforeSeat={turnoutSeat} afterSeat={turnoutResult?.seat} before={turnoutResult?.before} after={turnoutResult?.after} parties={nightParties} />}
+          </>}
+        </fieldset>
+      </details>
+      <details className="scenario-local-workspace">
+        <summary>Advanced: constituency overrides and seat tipping points</summary>
+        <p className="note">Add a local transfer on top of the current national and regional inputs. It uses only declared candidates in this selected 2024 constituency and preserves its total vote share. Choose another seat to add another override; this has no calibrated probability interpretation.</p>
+        <label className="scenario-control">Override constituency<select value={localOverrideSeatId} onChange={(event) => selectOverrideSeat(event.target.value)}>
+          <option value="">Choose an eligible {geographyLabel} seat</option>
+          {localOverrideEligibleSeats.map((seat) => <option key={seat.id} value={seat.id}>{seat.name} - {seat.region || seat.country}</option>)}
+        </select></label>
+        {localOverrideSeatId && localOverride && <>
+          <p className="note">{num(Object.keys(localOverrides).length)} local override{Object.keys(localOverrides).length === 1 ? '' : 's'} active. {localOverrideSeat?.name}: donor share available under the current national method is {localSourceAvailable.toFixed(1)}%.</p>
+          <div className="sensitivity-controls">
+            <label>From<select aria-label="Local transfer donor party" value={localOverride.sourceParty || ''} onChange={(event) => updateLocalOverride({ sourceParty: event.target.value })}>{localParties.map((party) => <option key={party}>{party}</option>)}</select></label>
+            <span aria-hidden="true">to</span>
+            <label>To<select aria-label="Local transfer recipient party" value={localOverride.destinationParty || ''} onChange={(event) => updateLocalOverride({ destinationParty: event.target.value })}>{localParties.filter((party) => party !== localOverride.sourceParty).map((party) => <option key={party}>{party}</option>)}</select></label>
+          </div>
+          <label className="scenario-control">Transfer <strong>{Number(localOverride.points || 0).toFixed(1)} percentage points</strong>
+            <input type="range" min="0.1" max={Math.max(0.1, localSourceAvailable)} step="0.1" value={Math.min(Number(localOverride.points || 0.1), Math.max(0.1, localSourceAvailable))} onChange={(event) => updateLocalOverride({ points: Number(event.target.value) })} />
+            <input type="number" aria-label="Local transfer percentage points" min="0.1" max={localSourceAvailable} step="0.1" value={localOverride.points ?? ''} onChange={(event) => updateLocalOverride({ points: event.target.value === '' ? '' : Number(event.target.value) })} />
+          </label>
+          <p className="note">{currentOverrideSeat?.scenarioWinnerChanged ? 'This local transfer changes the projected winner from ' + currentOverrideSeat.scenarioBaselineParty + ' to ' + currentOverrideSeat.projectedParty + '.' : 'This local transfer does not change the projected winner at the current value.'} Projected margin: {num(seatMarginVotes(currentOverrideSeat))} modelled votes. Eligible candidate list and valid-vote total are fixed.</p>
+          <button type="button" className="link" onClick={() => updateLocalOverride({ remove: true })}>Remove override for {localOverrideSeat?.name}</button>
+          <h4>Find local tipping points</h4>
+          <p className="note">Sweep a chosen donor-transfer interval in 0.1-point steps. Every winner transition in the interval is shown; this is deterministic sensitivity, not a forecast or probability.</p>
+          <div className="scenario-sweep-controls">
+            <label>From (points)<input type="number" min="0" max={sweepMax} step="0.1" value={sweepFrom} onChange={(event) => setSweepFrom(Number(event.target.value))} /></label>
+            <label>To (points)<input type="number" min="0" max={sweepMax} step="0.1" value={sweepTo} onChange={(event) => setSweepTo(Number(event.target.value))} /></label>
+          </div>
+          {sweepStart > sweepMax || sweepEnd < sweepStart ? <p className="share-total invalid" role="alert">The interval must be ordered and within 0 to {sweepMax.toFixed(1)} available donor points.</p>
+            : localSweep.error ? <p className="scenario-model-error" role="alert">{localSweep.error}</p>
+              : localSweep.changes.length ? <ul className="scenario-tipping-list">{localSweep.changes.map((change, index) => <li key={index}>At about {change.points.toFixed(1)} points: {change.from} to {change.winner}{change.tied ? ' (exact tie; source order selects the winner)' : ''}; margin {num(change.marginVotes)} modelled votes.</li>)}</ul>
+                : <p className="note">No winner flip from {sweepStart.toFixed(1)} to {sweepEnd.toFixed(1)} points. {localSweep.rows[0]?.winner || 'No result'} remains ahead.</p>}
+        </>}
+      </details>
       <div className="sensitivity-controls">
         <label>From<select value={sourceParty} onChange={(event) => setSourceParty(event.target.value)}>{parties.map((party) => <option key={party}>{party}</option>)}</select></label>
         <span aria-hidden="true">→</span>
@@ -263,9 +798,9 @@ export default function ScenarioLab({
       <p className="note">Each point reruns the seat allocation against the displayed inputs; the vertical value is projected seats for {destinationParty}.</p>
       <div className="compare-table-wrap sensitivity-table-wrap"><table className="compare-table"><caption className="sr-only">Support transfer sensitivity and projected seat outcomes</caption><thead><tr><th scope="col">Transfer pp</th><th scope="col">{destinationParty} seats</th><th scope="col">Winner changes</th></tr></thead><tbody>{sensitivity.map((row) => <tr key={row.points}><th scope="row">{row.points.toFixed(1)}</th><td className="num">{row.seats === null ? '—' : num(row.seats)}</td><td className="num">{row.flips === null ? '—' : num(row.flips)}</td></tr>)}</tbody></table></div>
       <div className="scenario-save-row">
-        <button type="button" className="secondary-action" disabled={!complete} onClick={saveCurrent}>Save comparison</button>
-        {savedScenario && savedCompatible && <button type="button" className="link" onClick={() => onChange({ ...scenario, method: savedScenario.method || "uniform-party-delta-v1", geography, requestedShares: savedScenario.requestedShares, regionalShares: savedScenario.regionalShares || {}, source: savedScenario.source, assumptions: savedScenario.assumptions || [] })}>Load saved inputs</button>}
-        {savedScenario && !savedCompatible && <span className="note">Saved scenario uses {savedScenario.geography}; switch scope to load.</span>}
+        <button type="button" className="secondary-action" disabled={!complete || !dataReleaseId || !dataReleaseHash} onClick={saveCurrent}>Save comparison</button>
+        {savedScenario && savedCompatible && <button type="button" className="link" onClick={() => onChange({ ...scenario, method: savedScenario.method || PARTY_SCENARIO_METHOD, geography, requestedShares: savedScenario.requestedShares, regionalShares: savedScenario.regionalShares || {}, seatOverrides: savedScenario.seatOverrides || {}, source: savedScenario.source, assumptions: savedScenario.assumptions || [], runName: savedScenario.runName || '', dataReleaseId: savedScenario.dataReleaseId, dataReleaseHash: savedScenario.dataReleaseHash })}>Load saved inputs</button>}
+        {savedScenario && !savedCompatible && <span className="note">{!savedPinned ? 'Saved comparison has no data release pin and is not replayed.' : !savedReleaseMatches ? 'Saved comparison uses a different data release; reopen its pinned share link when available.' : 'Saved scenario uses ' + savedScenario.geography + '; switch scope to load.'}</span>}
         {savedScenario && savedCompatible && <span className="note">Saved: {savedChanges} winner changes · {num(savedCount?.Labour || 0)} Labour seats</span>}
       </div>
       {savedScenario && savedCompatible && <details className="scenario-saved-comparison"><summary>Saved versus current party seat totals</summary>

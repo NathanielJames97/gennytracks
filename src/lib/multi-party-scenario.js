@@ -3,6 +3,7 @@ import { canonicalPartyName } from './parties.mjs';
 export const PARTY_SCENARIO_METHOD = 'uniform-party-delta-v1';
 export const NATIONAL_RAKE_SCENARIO_METHOD = 'national-rake-v1';
 export const NATIONAL_RAKE_TOLERANCE_PP = 0.01;
+export const SEAT_DONOR_TRANSFER_METHOD = 'seat-donor-transfer-v1';
 export const PARTY_SCENARIO_METHODS = [
   {
     id: PARTY_SCENARIO_METHOD,
@@ -361,6 +362,171 @@ export function compareScenarioSeatCounts(seats, { geography = 'GB' } = {}) {
   })).sort((a, b) => b.projected - a.projected || a.party.localeCompare(b.party, 'en-GB'));
 }
 
+/** Apply an explicit local percentage-point transfer while preserving this seat's total share. */
+export function applySeatDonorTransfer(candidates, { sourceParty, destinationParty, points, validVotes = 0 } = {}) {
+  if (!Array.isArray(candidates) || !candidates.length) throw new Error('This constituency has no eligible candidate shares for a local transfer.');
+  if (!sourceParty || !destinationParty || sourceParty === destinationParty) throw new Error('Choose two different parties for the local transfer.');
+  const amount = Number(points);
+  if (!Number.isFinite(amount) || amount < 0 || amount > 100) throw new Error('The local transfer must be from 0 to 100 points.');
+  const grouped = new Map();
+  candidates.forEach((candidate) => {
+    const rows = grouped.get(candidate.party) || [];
+    rows.push(candidate);
+    grouped.set(candidate.party, rows);
+  });
+  const totalFor = (party) => (grouped.get(party) || []).reduce((sum, row) => sum + Number(row.share || 0), 0);
+  const sourceShare = totalFor(sourceParty);
+  const destinationShare = totalFor(destinationParty);
+  if (!grouped.has(sourceParty) || !grouped.has(destinationParty)) {
+    throw new Error('The local transfer requires declared candidates for both parties.');
+  }
+  if (amount > sourceShare * 100 + 1e-8) throw new Error('The local transfer exceeds the available share for ' + sourceParty + '.');
+  if (amount === 0) return candidates.map((row) => ({ ...row }));
+  const moved = amount / 100;
+  const targets = new Map([
+    [sourceParty, Math.max(0, sourceShare - moved)],
+    [destinationParty, destinationShare + moved],
+  ]);
+  const adjusted = candidates.map((row) => {
+    if (!targets.has(row.party)) return { ...row };
+    const groupRows = grouped.get(row.party);
+    const oldTotal = row.party === sourceParty ? sourceShare : destinationShare;
+    const oldShare = Number(row.share) || 0;
+    const nextShare = oldTotal > 0 ? oldShare / oldTotal * targets.get(row.party) : targets.get(row.party) / groupRows.length;
+    return {
+      ...row,
+      share: nextShare,
+      scenarioVotes: validVotes > 0 ? Math.round(nextShare * validVotes) : row.scenarioVotes,
+    };
+  });
+  return adjusted.sort((a, b) => b.share - a.share || (a.sourceIndex ?? 0) - (b.sourceIndex ?? 0));
+}
+
+function recalculateScenarioSeat(seat, candidateVotes, validVotes, adjustment) {
+  if (!(validVotes > 0)) throw new Error('This what-if leaves no valid votes in the constituency.');
+  const candidates = candidateVotes.map((row) => ({
+    ...row,
+    share: row.votesAfter / validVotes,
+    scenarioVotes: Math.round(row.votesAfter),
+  })).sort((a, b) => b.share - a.share || (a.sourceIndex ?? 0) - (b.sourceIndex ?? 0));
+  const winner = candidates[0];
+  const runnerUp = candidates[1];
+  if (!winner) throw new Error('This what-if leaves no eligible candidate in the constituency.');
+  const partyShares = new Map();
+  candidates.forEach((row) => partyShares.set(row.party, (partyShares.get(row.party) || 0) + row.share));
+  const baselineParty = seat.scenarioBaselineParty || seat.partyGroup || seat.projectedParty;
+  const margin = Math.max(0, winner.share - (runnerUp?.share || 0));
+  return {
+    ...seat,
+    validVotes,
+    party: winner.party,
+    partyGroup: winner.party,
+    member: winner.name || null,
+    colour: PARTY_COLOURS[winner.party] || seat.colour,
+    winnerVotes: Math.round(winner.share * validVotes),
+    winnerShare: winner.share,
+    majority: Math.round(margin * validVotes),
+    majorityShare: margin,
+    projectedParty: winner.party,
+    scenarioIsBaseline: false,
+    scenarioBaselineParty: baselineParty,
+    scenarioWinnerChanged: winner.party !== baselineParty,
+    scenarioAdjustment: adjustment,
+    simulatedCandidates: candidates,
+    simulatedPartyShares: Object.fromEntries(partyShares),
+  };
+}
+
+/** Model a declared candidate withdrawal with the remaining valid-vote pool assigned explicitly to a recipient or abstention. */
+export function applyCandidateWithdrawal(seat, {
+  withdrawnParty,
+  recipientParty,
+  transferPercent,
+  abstentionPercent,
+} = {}) {
+  const candidates = Array.isArray(seat?.simulatedCandidates) ? seat.simulatedCandidates : [];
+  const validVotes = Number(seat?.validVotes);
+  const transfer = Number(transferPercent);
+  const abstention = Number(abstentionPercent);
+  if (!candidates.length || !(validVotes > 0)) throw new Error('Candidate withdrawal needs a seat with declared valid votes and candidates.');
+  if (!withdrawnParty || !recipientParty || withdrawnParty === recipientParty) throw new Error('Choose different withdrawing and recipient parties.');
+  if (!Number.isFinite(transfer) || transfer < 0 || transfer > 100
+    || !Number.isFinite(abstention) || abstention < 0 || abstention > 100
+    || Math.abs(transfer + abstention - 100) > 1e-6) {
+    throw new Error('Transfer and abstention shares must each be 0–100% and total exactly 100%.');
+  }
+  const withdrawnRows = candidates.filter((row) => row.party === withdrawnParty);
+  const recipientRows = candidates.filter((row) => row.party === recipientParty);
+  if (!withdrawnRows.length || !recipientRows.length) throw new Error('Both parties need declared candidates in this constituency.');
+  const withdrawnVotes = Math.round(withdrawnRows.reduce((sum, row) => sum + Number(row.share || 0) * validVotes, 0));
+  const transferredVotes = Math.round(withdrawnVotes * transfer / 100);
+  const abstainedVotes = withdrawnVotes - transferredVotes;
+  const recipientShare = recipientRows.reduce((sum, row) => sum + Number(row.share || 0), 0);
+  const nextValidVotes = validVotes - abstainedVotes;
+  const remaining = candidates.filter((row) => row.party !== withdrawnParty).map((row) => {
+    const originalVotes = Number(row.share || 0) * validVotes;
+    let added = 0;
+    if (row.party === recipientParty) {
+      added = recipientShare > 0
+        ? transferredVotes * (Number(row.share || 0) / recipientShare)
+        : transferredVotes / recipientRows.length;
+    }
+    return { ...row, votesAfter: originalVotes + added };
+  });
+  return recalculateScenarioSeat(seat, remaining, nextValidVotes, {
+    type: 'candidate-withdrawal', withdrawnParty, recipientParty,
+    transferPercent: transfer, abstentionPercent: abstention,
+    withdrawnVotes, transferredVotes, abstainedVotes,
+    validVotesBefore: validVotes, validVotesAfter: nextValidVotes,
+  });
+}
+
+/** Add a turnout shock with an explicit composition over parties already on the ballot in this seat. */
+export function applyTurnoutShock(seat, { additionalVotes, partyComposition } = {}) {
+  const candidates = Array.isArray(seat?.simulatedCandidates) ? seat.simulatedCandidates : [];
+  const validVotes = Number(seat?.validVotes);
+  const addedVotes = Number(additionalVotes);
+  if (!candidates.length || !(validVotes > 0)) throw new Error('A turnout shock needs a seat with declared valid votes and candidates.');
+  if (!Number.isSafeInteger(addedVotes) || addedVotes <= 0) throw new Error('Additional turnout must be a positive whole number of votes.');
+  if (!partyComposition || typeof partyComposition !== 'object') throw new Error('Choose the composition of the additional votes.');
+  const composition = Object.fromEntries(Object.entries(partyComposition).map(([party, value]) => [party, Number(value)]));
+  if (Object.values(composition).some((value) => !Number.isFinite(value) || value < 0 || value > 100)
+    || Math.abs(Object.values(composition).reduce((sum, value) => sum + value, 0) - 100) > 1e-6) {
+    throw new Error('The added-vote composition must be non-negative and total exactly 100%.');
+  }
+  const eligibleParties = new Set(candidates.map((row) => row.party));
+  if (!Object.keys(composition).length || Object.keys(composition).some((party) => !eligibleParties.has(party))) {
+    throw new Error('Every party in the turnout composition must have a declared candidate in this constituency.');
+  }
+  const partyVoteAllocations = new Map();
+  const fractionalRemainders = [];
+  let allocatedVotes = 0;
+  Object.entries(composition).forEach(([party, share], index) => {
+    const exact = addedVotes * share / 100;
+    const whole = Math.floor(exact);
+    partyVoteAllocations.set(party, whole);
+    allocatedVotes += whole;
+    fractionalRemainders.push({ party, index, remainder: exact - whole });
+  });
+  fractionalRemainders.sort((a, b) => b.remainder - a.remainder || a.index - b.index);
+  for (let remainder = addedVotes - allocatedVotes, index = 0; remainder > 0; remainder -= 1, index += 1) {
+    const party = fractionalRemainders[index % fractionalRemainders.length].party;
+    partyVoteAllocations.set(party, partyVoteAllocations.get(party) + 1);
+  }
+  const priorPartyShares = new Map();
+  candidates.forEach((row) => priorPartyShares.set(row.party, (priorPartyShares.get(row.party) || 0) + Number(row.share || 0)));
+  const nextVotes = candidates.map((row) => {
+    const partyTotal = priorPartyShares.get(row.party) || 0;
+    const partyAdded = partyVoteAllocations.get(row.party) || 0;
+    const allocated = partyTotal > 0 ? partyAdded * Number(row.share || 0) / partyTotal : partyAdded / candidates.filter((item) => item.party === row.party).length;
+    return { ...row, votesAfter: Number(row.share || 0) * validVotes + allocated };
+  });
+  return recalculateScenarioSeat(seat, nextVotes, validVotes + addedVotes, {
+    type: 'turnout-shock', additionalVotes: addedVotes, partyComposition: composition,
+    validVotesBefore: validVotes, validVotesAfter: validVotes + addedVotes,
+  });
+}
+
 /**
  * Apply additive national percentage-point changes to each party's local 2024
  * share wherever that party stood. Local shares are clipped at zero, then
@@ -372,6 +538,7 @@ export function simulatePartyShareScenario(seats, {
   geography = 'GB',
   regionalShares = {},
   regionalBaselineShares = {},
+  seatOverrides = {},
   method = PARTY_SCENARIO_METHOD,
 } = {}) {
   if (![PARTY_SCENARIO_METHOD, NATIONAL_RAKE_SCENARIO_METHOD].includes(method)) {
@@ -379,6 +546,30 @@ export function simulatePartyShareScenario(seats, {
   }
   const baseline = baselineShares || calculateBaselineShares(seats, { geography });
   const completeParties = Object.keys(baseline.shares || {});
+  const seatsById = new Map((seats || []).map((seat) => [String(seat.id), seat]));
+  Object.entries(seatOverrides || {}).forEach(([id, override]) => {
+    const seat = seatsById.get(String(id));
+    if (!seat) throw new Error('Local override refers to an unknown constituency: ' + id + '.');
+    if (!inGeography(seat, geography)) {
+      throw new Error('Local override for ' + (seat.name || id) + ' is outside the selected ' + geography + ' scope.');
+    }
+    const { rows, valid } = partyVotesForSeat(seat);
+    if (!valid || !rows.length) throw new Error('Local override for ' + (seat.name || id) + ' needs declared constituency votes.');
+    if (override?.method !== SEAT_DONOR_TRANSFER_METHOD) {
+      throw new Error('Unsupported local override method for ' + (seat.name || id) + '.');
+    }
+    const points = Number(override.points);
+    if (!Number.isFinite(points) || points <= 0 || points > 100) {
+      throw new Error('Local transfer for ' + (seat.name || id) + ' must be greater than 0 and at most 100 points.');
+    }
+    if (!override.sourceParty || !override.destinationParty || override.sourceParty === override.destinationParty) {
+      throw new Error('Choose two different parties for the local transfer in ' + (seat.name || id) + '.');
+    }
+    const eligibleParties = new Set(rows.map((row) => row.party));
+    if (!eligibleParties.has(override.sourceParty) || !eligibleParties.has(override.destinationParty)) {
+      throw new Error('The local transfer in ' + (seat.name || id) + ' requires declared candidates for both parties.');
+    }
+  });
   const requested = isCompleteShareVector(requestedShares, completeParties)
     ? Object.fromEntries(completeParties.map((party) => [party, Number(requestedShares[party])]))
     : { ...baseline.shares };
@@ -441,7 +632,7 @@ export function simulatePartyShareScenario(seats, {
       Math.abs((projectedGroups.get(party) || 0) / projectedGroupTotal - (localShares.get(party) || 0)) < 1e-10
     ));
     const localZeroChange = method === NATIONAL_RAKE_SCENARIO_METHOD ? fittedMatchesBaseline : additiveZeroChange;
-
+    const seatOverride = seatOverrides?.[seat.id];
     const projectedCandidates = rows.map((row) => {
       const groupVotes = groups.get(row.party).reduce((sum, item) => sum + item.votes, 0);
       const partyShare = (projectedGroups.get(row.party) || 0) / projectedGroupTotal;
@@ -451,23 +642,29 @@ export function simulatePartyShareScenario(seats, {
         name: row.name,
         party: row.party,
         votes: row.votes,
+        scenarioVotes: Math.round(share * valid),
         share,
         sourceIndex: row.index,
       };
     }).sort((a, b) => b.share - a.share || a.sourceIndex - b.sourceIndex);
 
-    const winner = projectedCandidates[0];
-    const runnerUp = projectedCandidates[1];
-    const projectedParty = localZeroChange || heldAtBaseline ? seat.partyGroup : winner.party;
-    const winnerShare = localZeroChange || heldAtBaseline ? seat.winnerShare : winner.share;
+    const finalCandidates = seatOverride && !heldAtBaseline
+      ? applySeatDonorTransfer(projectedCandidates, { ...seatOverride, validVotes: valid })
+      : projectedCandidates;
+    const effectivelyUnchanged = localZeroChange && !seatOverride;
+
+    const winner = finalCandidates[0];
+    const runnerUp = finalCandidates[1];
+    const projectedParty = effectivelyUnchanged || heldAtBaseline ? seat.partyGroup : winner.party;
+    const winnerShare = effectivelyUnchanged || heldAtBaseline ? seat.winnerShare : winner.share;
     const majorityShare = Math.max(0, winner.share - (runnerUp?.share || 0));
-    const majority = localZeroChange || heldAtBaseline
+    const majority = effectivelyUnchanged || heldAtBaseline
       ? seat.majority
       : Math.round(majorityShare * valid);
-    const changed = !localZeroChange && !heldAtBaseline && projectedParty !== seat.partyGroup;
+    const changed = !effectivelyUnchanged && !heldAtBaseline && projectedParty !== seat.partyGroup;
     return {
       ...seat,
-      ...(changed || (!localZeroChange && !heldAtBaseline) ? {
+      ...(changed || (!effectivelyUnchanged && !heldAtBaseline) ? {
         party: projectedParty,
         partyGroup: projectedParty,
         member: winner.name || null,
@@ -475,12 +672,13 @@ export function simulatePartyShareScenario(seats, {
         winnerVotes: Math.round(winner.share * valid),
         winnerShare,
         majority,
-        majorityShare: localZeroChange || heldAtBaseline ? seat.majorityShare : majorityShare,
+      majorityShare: effectivelyUnchanged || heldAtBaseline ? seat.majorityShare : majorityShare,
         resultType: changed ? 'gain' : seat.resultType,
         gainedFrom: changed ? seat.partyGroup : seat.gainedFrom,
       } : {}),
       projectedParty,
-      scenarioIsBaseline: localZeroChange,
+      scenarioIsBaseline: effectivelyUnchanged,
+      scenarioSeatOverride: seatOverride || null,
       scenarioBaselineParty: seat.partyGroup,
       scenarioWinnerChanged: changed,
       scenarioHeldAtBaseline: heldAtBaseline,
@@ -488,7 +686,7 @@ export function simulatePartyShareScenario(seats, {
       scenarioGeography: geography,
       scenarioRegion: useRegional ? seat.country : null,
       scenarioExcludedParties: heldAtBaseline ? ['GB-only scenario: constituency held at baseline'] : [],
-      simulatedCandidates: projectedCandidates,
+      simulatedCandidates: finalCandidates,
       simulatedPartyShares: Object.fromEntries([...groups.keys()].map((party) => [
         party, (projectedGroups.get(party) || 0) / projectedGroupTotal,
       ])),
