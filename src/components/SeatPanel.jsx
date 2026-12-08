@@ -107,7 +107,6 @@ export default function SeatPanel({ seat, election, onClose, onOpenDiscovery = (
         </p>
       )}
 
-      <ConstituencyDossier seat={seat} replay={dossierReplay} onOpenCurrentSeat={onOpenCurrentSeat} onOpenCompare={onOpenCompareDossier} />
       <CensusPanel seat={seat} />
     </>
   );
@@ -125,6 +124,8 @@ export default function SeatPanel({ seat, election, onClose, onOpenDiscovery = (
         {seat.type ? ` · ${seat.type} seat` : ''}
         {seat.gss ? ` · ${seat.gss}` : ''}
       </p>
+
+      <ConstituencyDossier seat={seat} replay={dossierReplay} onOpenCurrentSeat={onOpenCurrentSeat} onOpenCompare={onOpenCompareDossier} />
 
       <div className="winner">
         {seat.photo ? (
