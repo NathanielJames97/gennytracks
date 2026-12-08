@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import {
   compactScenarioForShare, expandScenarioFromShare, SCENARIO_SHARE_ENCODING, ELECTION_NIGHT_SHARE_FORMAT,
+  CALL_HOLD_SHARE_FORMAT, CALL_HOLD_SHARE_MODEL,
 } from './scenario-share';
 
 const releaseId = 'gtr-test-2024';
@@ -60,12 +61,17 @@ describe('versioned scenario share inputs', () => {
     expect(restored.value.comparisonRuns[0].requestedShareOverrides).toEqual({ Labour: 36.25, Conservative: 23.75 });
   });
 
-  test('packs all three Election Night exercises as inputs and restores reveal stage without result snapshots', () => {
+  test('packs Election Night exercises as inputs and restores stages without result snapshots', () => {
     const electionNight = {
       format: ELECTION_NIGHT_SHARE_FORMAT, modelVersion: 'matched-seat-transfer-v1',
       releaseId, releaseHash, scope: 'GB', hypothetical: true,
       targetParty: 'Labour', counterParty: 'Conservative', gainSeatId: 'E00000001', offsetSeatId: 'E00000002',
       budgetVotes: 440, budgetPool: 500, revealStage: 2,
+      callHold: {
+        format: CALL_HOLD_SHARE_FORMAT, modelVersion: CALL_HOLD_SHARE_MODEL,
+        releaseId, releaseHash, scope: 'GB', hypothetical: true,
+        seatId: 'E00000005', round: 3, stage: 2, decision: 'call',
+      },
       cards: {
         withdrawal: { enabled: true, seatId: 'E00000003', candidateId: 'candidate:2:Example', recipientParty: 'Labour', transferPercent: 37, abstentionPercent: 63 },
         turnout: { enabled: true, seatId: 'E00000004', additionalVotes: 850, partyA: 'Labour', partyB: 'Green', shareA: 60, shareB: 40 },
@@ -81,12 +87,60 @@ describe('versioned scenario share inputs', () => {
       releaseId, releaseHash, scope: 'GB', hypothetical: true,
       targetParty: 'Labour', counterParty: 'Conservative', gainSeatId: 'E00000001', offsetSeatId: 'E00000002',
       budgetVotes: 440, budgetPool: 500, revealStage: 2,
+      callHold: {
+        format: CALL_HOLD_SHARE_FORMAT, modelVersion: CALL_HOLD_SHARE_MODEL,
+        releaseId, releaseHash, scope: 'GB', hypothetical: true,
+        seatId: 'E00000005', round: 3, stage: 2, decision: 'call',
+      },
       cards: electionNight.cards,
     });
     expect(packed.value.electionNight.projectedSeats).toBeUndefined();
     expect(expandScenarioFromShare(packed.value, {
       baselineByGeography, regionBaselines, releaseId, releaseHash, seatIds: [],
     }).value.electionNight).toEqual(packed.value.electionNight);
+  });
+
+  test('rejects unsupported, unpinned or incomplete Call or Hold replay inputs', () => {
+    const base = {
+      format: ELECTION_NIGHT_SHARE_FORMAT, modelVersion: 'matched-seat-transfer-v1',
+      releaseId, releaseHash, scope: 'GB', hypothetical: true,
+      targetParty: 'Labour', counterParty: 'Conservative', gainSeatId: '', offsetSeatId: '',
+      budgetVotes: 100, budgetPool: 500, revealStage: 0,
+      cards: { withdrawal: { transferPercent: 40, abstentionPercent: 60 }, turnout: { shareA: 50, shareB: 50, additionalVotes: '' } },
+      callHold: {
+        format: CALL_HOLD_SHARE_FORMAT, modelVersion: CALL_HOLD_SHARE_MODEL,
+        releaseId, releaseHash, scope: 'GB', hypothetical: true,
+        seatId: 'E00000005', round: 1, stage: 1, decision: null,
+      },
+    };
+    const pack = (callHold) => compactScenarioForShare({ geography: 'GB', electionNight: { ...base, callHold } }, {
+      baselineByGeography, regionBaselines, releaseId, releaseHash, seatIds: ['E00000005'],
+    });
+    expect(pack(base.callHold).ok).toBe(true);
+    expect(pack({ ...base.callHold, modelVersion: 'future-model' }).ok).toBe(false);
+    expect(pack({ ...base.callHold, releaseId: 'other-release' }).ok).toBe(false);
+    expect(pack({ ...base.callHold, stage: 4 }).ok).toBe(false);
+    expect(pack({ ...base.callHold, seatId: 'N09000001' }).ok).toBe(false);
+  });
+
+  test('keeps existing Election Night replay inputs readable without a Call or Hold card', () => {
+    const oldNight = {
+      format: ELECTION_NIGHT_SHARE_FORMAT, modelVersion: 'matched-seat-transfer-v1',
+      releaseId, releaseHash, scope: 'GB', hypothetical: true,
+      targetParty: 'Labour', counterParty: 'Conservative', gainSeatId: 'E00000001', offsetSeatId: 'E00000002',
+      budgetVotes: 300, budgetPool: 500, revealStage: 1,
+      cards: {
+        withdrawal: { enabled: false, seatId: '', candidateId: '', recipientParty: '', transferPercent: 40, abstentionPercent: 60 },
+        turnout: { enabled: false, seatId: '', additionalVotes: '', partyA: '', partyB: '', shareA: 50, shareB: 50 },
+      },
+    };
+    const packed = compactScenarioForShare({ geography: 'GB', electionNight: oldNight }, {
+      baselineByGeography, regionBaselines, releaseId, releaseHash,
+    });
+    expect(packed.ok).toBe(true);
+    expect(packed.value.electionNight.callHold).toBeUndefined();
+    expect(expandScenarioFromShare(packed.value, { baselineByGeography, regionBaselines, releaseId, releaseHash })
+      .value.electionNight).toEqual(packed.value.electionNight);
   });
 
   test('does not truncate invalid IDs or substitute a different pinned release', () => {

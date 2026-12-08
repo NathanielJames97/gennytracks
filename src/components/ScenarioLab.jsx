@@ -6,7 +6,8 @@ import {
   applyCandidateWithdrawal, applyTurnoutShock, shareVectorTotal, simulatePartyShareScenario,
 } from '../lib/multi-party-scenario';
 import { num, pct, pp } from '../lib/analysis';
-import { ELECTION_NIGHT_SHARE_FORMAT } from '../lib/scenario-share';
+import { ELECTION_NIGHT_SHARE_FORMAT, CALL_HOLD_SHARE_FORMAT, CALL_HOLD_SHARE_MODEL } from '../lib/scenario-share';
+import { calculateCallHoldRound, callHoldSeatOptions, scoreCallHoldDecision } from '../lib/call-hold-game';
 
 const COUNTRY_SCOPES = ['England', 'Scotland', 'Wales'];
 
@@ -155,6 +156,7 @@ export default function ScenarioLab({
   const savedNight = scenario.electionNight?.format === ELECTION_NIGHT_SHARE_FORMAT ? scenario.electionNight : null;
   const savedWithdrawal = savedNight?.cards?.withdrawal || {};
   const savedTurnout = savedNight?.cards?.turnout || {};
+  const savedCallHold = savedNight?.callHold || null;
   const nightReplayError = scenario.electionNight && !savedNight
     ? 'This Election Night replay uses an unsupported input format; open a link made by the current simulator.'
     : savedNight && (savedNight.releaseId !== dataReleaseId || savedNight.releaseHash !== dataReleaseHash)
@@ -168,7 +170,15 @@ export default function ScenarioLab({
         || !Number.isInteger(Number(savedTurnout.shareA)) || Number(savedTurnout.shareA) < 0 || Number(savedTurnout.shareA) > 100
         || Number(savedTurnout.shareB) !== 100 - Number(savedTurnout.shareA)
         || (savedTurnout.additionalVotes !== '' && (!Number.isSafeInteger(Number(savedTurnout.additionalVotes))
-          || Number(savedTurnout.additionalVotes) < 1 || Number(savedTurnout.additionalVotes) > 5000)))
+          || Number(savedTurnout.additionalVotes) < 1 || Number(savedTurnout.additionalVotes) > 5000))
+        || (savedCallHold && (savedCallHold.format !== CALL_HOLD_SHARE_FORMAT
+          || savedCallHold.modelVersion !== CALL_HOLD_SHARE_MODEL
+          || savedCallHold.releaseId !== dataReleaseId || savedCallHold.releaseHash !== dataReleaseHash
+          || savedCallHold.scope !== 'GB' || savedCallHold.hypothetical !== true
+          || !Number.isSafeInteger(Number(savedCallHold.round)) || Number(savedCallHold.round) < 1
+          || !String(savedCallHold.seatId || '').trim()
+          || !Number.isInteger(Number(savedCallHold.stage)) || Number(savedCallHold.stage) < 1 || Number(savedCallHold.stage) > 3
+          || ![null, 'call', 'hold'].includes(savedCallHold.decision))))
         ? 'This Election Night replay uses unsupported model assumptions; current results have not been substituted.'
       : '';
   const [seatQuery, setSeatQuery] = useState('');
@@ -204,12 +214,23 @@ export default function ScenarioLab({
   const [turnoutPartyB, setTurnoutPartyB] = useState(savedTurnout.partyB || '');
   const [turnoutVotes, setTurnoutVotes] = useState(savedTurnout.additionalVotes ?? 500);
   const [turnoutShareA, setTurnoutShareA] = useState(savedTurnout.shareA ?? 50);
+  const [callHoldSeatId, setCallHoldSeatId] = useState(savedCallHold?.seatId || '');
+  const [callHoldRound, setCallHoldRound] = useState(savedCallHold?.round ?? 1);
+  const [callHoldStage, setCallHoldStage] = useState(savedCallHold?.stage ?? 1);
+  const [callHoldDecision, setCallHoldDecision] = useState(savedCallHold?.decision ?? null);
+  const [callHoldTouched, setCallHoldTouched] = useState(Boolean(savedCallHold));
+  const [callHoldUserEdited, setCallHoldUserEdited] = useState(false);
   const [nightTouched, setNightTouched] = useState(Boolean(scenario.electionNight));
   const [nightEdited, setNightEdited] = useState(false);
   const [runSaveStatus, setRunSaveStatus] = useState('');
   const [runLoadMessage, setRunLoadMessage] = useState('');
   const [savedScenario, saveScenario] = useStoredScenario();
   const [namedRuns, saveNamedRuns] = useStoredRuns();
+  const markCallHoldEdited = () => {
+    setCallHoldTouched(true);
+    setCallHoldUserEdited(true);
+    setNightTouched(true);
+  };
   const method = scenario.method || PARTY_SCENARIO_METHOD;
   const methodInfo = PARTY_SCENARIO_METHODS.find((item) => item.id === method) || PARTY_SCENARIO_METHODS[0];
   const geography = scenario.geography || 'GB';
@@ -416,6 +437,9 @@ export default function ScenarioLab({
   const nightCardSeatOptions = nightSeatCandidates.filter((seat) => (
     new Set((seat.simulatedCandidates || []).map((row) => row.party)).size >= 2
   )).sort((a, b) => a.name.localeCompare(b.name, 'en-GB'));
+  const callHoldSeats = useMemo(() => callHoldSeatOptions(seats), [seats]);
+  const callHoldSeat = callHoldSeats.find((seat) => seat.id === callHoldSeatId)
+    || (!savedCallHold ? callHoldSeats[0] : null) || null;
   const withdrawalSeat = nightCardSeatOptions.find((seat) => seat.id === withdrawalSeatId) || nightCardSeatOptions[0] || null;
   const withdrawalCandidates = withdrawalSeat?.simulatedCandidates || [];
   const activeWithdrawnCandidate = withdrawalCandidates.find((row) => row.id === withdrawnCandidateId)
@@ -462,8 +486,20 @@ export default function ScenarioLab({
         shareB: 100 - Number(turnoutShareA),
       },
     },
-  }), [dataReleaseId, dataReleaseHash, nightTargetParty, nightCounterParty, nightGainSeat, nightGainSeatId, nightOffsetSeat, nightOffsetSeatId, nightBudgetVotes, nightBudgetPool, nightStage, withdrawalEnabled, withdrawalSeat, withdrawalSeatId, activeWithdrawnCandidate, withdrawnCandidateId, activeWithdrawalRecipient, withdrawalRecipient, withdrawalTransferPercent, turnoutEnabled, turnoutSeat, turnoutSeatId, activeTurnoutPartyA, turnoutPartyA, activeTurnoutPartyB, turnoutPartyB, turnoutVotes, turnoutShareA]);
-  const nightReplayInputError = nightReplayError || (savedNight && !nightEdited && (
+    ...(callHoldTouched || savedCallHold ? { callHold: {
+      format: CALL_HOLD_SHARE_FORMAT,
+      modelVersion: CALL_HOLD_SHARE_MODEL,
+      releaseId: dataReleaseId,
+      releaseHash: dataReleaseHash,
+      scope: 'GB',
+      hypothetical: true,
+      seatId: callHoldSeat?.id || callHoldSeatId,
+      round: Number(callHoldRound),
+      stage: Number(callHoldStage),
+      decision: callHoldDecision,
+    } } : {}),
+  }), [dataReleaseId, dataReleaseHash, nightTargetParty, nightCounterParty, nightGainSeat, nightGainSeatId, nightOffsetSeat, nightOffsetSeatId, nightBudgetVotes, nightBudgetPool, nightStage, withdrawalEnabled, withdrawalSeat, withdrawalSeatId, activeWithdrawnCandidate, withdrawnCandidateId, activeWithdrawalRecipient, withdrawalRecipient, withdrawalTransferPercent, turnoutEnabled, turnoutSeat, turnoutSeatId, activeTurnoutPartyA, turnoutPartyA, activeTurnoutPartyB, turnoutPartyB, turnoutVotes, turnoutShareA, callHoldTouched, savedCallHold, callHoldSeat, callHoldSeatId, callHoldRound, callHoldStage, callHoldDecision]);
+  const otherNightInputInvalid = savedNight && !nightEdited && (
     !nightIncomingOptions.some((seat) => seat.id === savedNight.gainSeatId)
     || !nightOffsetOptions.some((seat) => seat.id === savedNight.offsetSeatId)
     || (savedWithdrawal.enabled && (!nightCardSeatOptions.some((seat) => seat.id === savedWithdrawal.seatId)
@@ -472,7 +508,23 @@ export default function ScenarioLab({
     || (savedTurnout.enabled && (!nightCardSeatOptions.some((seat) => seat.id === savedTurnout.seatId)
       || !turnoutParties.includes(savedTurnout.partyA) || !turnoutParties.includes(savedTurnout.partyB)
       || savedTurnout.partyA === savedTurnout.partyB))
-  ) ? 'A saved Election Night choice is no longer eligible in its pinned results. The linked calls were not replaced with a different seat or candidate.' : '');
+  );
+  const callHoldSeatInvalid = savedCallHold && !callHoldUserEdited
+    && !callHoldSeats.some((seat) => seat.id === savedCallHold.seatId);
+  const nightReplayInputError = nightReplayError
+    || (otherNightInputInvalid ? 'A saved Election Night choice is no longer eligible in its pinned results. The linked calls were not replaced with a different seat or candidate.' : '')
+    || (callHoldSeatInvalid ? 'The saved Call or Hold constituency is not in this pinned Great Britain release. Choose another seat to start a new round; no substitute was loaded.' : '');
+  const callHoldResult = useMemo(() => {
+    if (nightReplayInputError) return { error: nightReplayInputError };
+    if (!callHoldSeat) return { error: 'No eligible Great Britain result is available for a synthetic count.' };
+    return calculateCallHoldRound({
+      seat: callHoldSeat, releaseId: dataReleaseId, releaseHash: dataReleaseHash,
+      round: callHoldRound, stage: callHoldStage,
+    });
+  }, [nightReplayInputError, callHoldSeat, dataReleaseId, dataReleaseHash, callHoldRound, callHoldStage]);
+  const callHoldScore = callHoldDecision && callHoldResult.result
+    ? scoreCallHoldDecision(callHoldDecision, callHoldDecision === 'call' ? callHoldResult.result.leader.id : '', callHoldResult.declaredWinner.id, callHoldStage)
+    : null;
   const nightInputFingerprint = JSON.stringify([nightTargetParty, nightCounterParty, nightGainSeat?.id, nightOffsetSeat?.id, nightBudgetVotes]);
   const previousNightInputFingerprint = useRef(nightInputFingerprint);
   useEffect(() => {
@@ -798,7 +850,10 @@ export default function ScenarioLab({
       </details>}
       <h3 className="sub">Seat sensitivity · transfer support</h3>
       <p className="note">Move points from one party to another while holding each input vector at 100%. The same transfer is applied to active country overrides, capped by the source party’s share in each vector. This is a sensitivity control, not a probability range.</p>
-      <details className="election-night-lab" onChangeCapture={() => { setNightTouched(true); setNightEdited(true); }}>
+      <details className="election-night-lab" onChangeCapture={(event) => {
+        setNightTouched(true);
+        if (!event.target.closest?.('.call-hold-card')) setNightEdited(true);
+      }}>
         <summary>Election Night Lab: win a seat without gaining votes nationally</summary>
         <p className="note"><strong>Hypothetical historical sandbox.</strong> Uses the declared 2024 Great Britain results, held valid-vote totals and the release shown above. Northern Ireland is excluded. Pair one transfer into a close seat with the same number of votes transferred back in another eligible seat. A 500-vote pool caps this exercise; no polling or calibrated probability is used.</p>
         <p className="note">Scenario inputs, selected seat IDs, enabled what-if cards and reveal stage are pinned in replay links; the outputs are recalculated when a link opens. Named analytical runs below use the same release pin. Share links are public URLs, so keep private investigations in the private library.</p>
@@ -864,6 +919,56 @@ export default function ScenarioLab({
             <p className="note">New-vote composition: {activeTurnoutPartyA} {num(turnoutShareA)}% ({num(Math.round(Number(turnoutVotes || 0) * turnoutShareA / 100))} votes); {activeTurnoutPartyB} {num(100 - turnoutShareA)}% ({num(Number(turnoutVotes || 0) - Math.round(Number(turnoutVotes || 0) * turnoutShareA / 100))} votes). Totals add to the chosen number of ballots.</p>
             {turnoutResult?.error ? <p className="scenario-model-error" role="status">{turnoutResult.error}</p> : <ElectionNightEffect title="Turnout shock" beforeSeat={turnoutSeat} afterSeat={turnoutResult?.seat} before={turnoutResult?.before} after={turnoutResult?.after} parties={nightParties} />}
           </>}
+        </fieldset>
+        <fieldset className="election-night-card call-hold-card">
+          <legend>Call or Hold — election desk round</legend>
+          <p className="note"><strong>Hypothetical historical exercise, not a forecast.</strong> This seeded count samples ballots without replacement from the pinned declared 2024 candidate totals. The synthetic batches are not actual returns or the real count order. Great Britain only; Northern Ireland is excluded.</p>
+          <div className="election-night-controls">
+            <label>Great Britain constituency<select aria-label="Call or Hold constituency" value={callHoldSeat?.id || ''} onChange={(event) => {
+              markCallHoldEdited();
+              setCallHoldSeatId(event.target.value);
+              setCallHoldStage(1);
+              setCallHoldDecision(null);
+            }}>
+              {callHoldSeats.map((seat) => <option key={seat.id} value={seat.id}>{seat.name} - {seat.region || seat.country}</option>)}
+            </select></label>
+            <p className="note">Seeded round {num(callHoldRound)}. The release, constituency and round determine the same replayable sample.</p>
+          </div>
+          {callHoldResult.error ? <p className="scenario-model-error" role="status">{callHoldResult.error}</p> : <>
+            <h4>Synthetic count stage {callHoldStage} of 3 — {num(callHoldResult.result.percent)}%</h4>
+            <p className="note">{num(callHoldResult.result.countedVotes)} synthetic ballots counted; {num(callHoldResult.result.remainingVotes)} remain in this exercise. Current leader: <strong>{callHoldResult.result.leader.name} ({callHoldResult.result.leader.party})</strong>, ahead of {callHoldResult.result.runnerUp.name} by {num(callHoldResult.result.marginVotes)} counted votes.</p>
+            <div className="compare-table-wrap"><table className="compare-table">
+              <caption>Synthetic partial candidate counts for {callHoldSeat.name}; source candidate order breaks equal counts</caption>
+              <thead><tr><th scope="col">Candidate</th><th scope="col">Party</th><th scope="col">Synthetic ballots</th></tr></thead>
+              <tbody>{callHoldResult.result.candidates.map((candidate) => <tr key={candidate.id}>
+                <th scope="row">{candidate.name}</th><td>{candidate.party}</td><td className="num">{num(candidate.sampledVotes)}</td>
+              </tr>)}</tbody>
+            </table></div>
+            <p className="note">Remaining-vote margin: {callHoldResult.result.runnerUp.name} needs {num(callHoldResult.result.runnerUpToTie)} votes to tie, or {num(callHoldResult.result.runnerUpToPass)} to pass the current leader. {callHoldResult.result.runnerUpToPass > callHoldResult.result.remainingVotes
+              ? 'That is more than all remaining ballots, so this runner-up cannot pass the leader in this synthetic round.'
+              : 'That is within the remaining ballots, so the lead could still change.'} This is a mathematical bound on the remaining count, not a likelihood estimate.</p>
+            {callHoldDecision && callHoldScore ? <div className="election-night-call" aria-live="polite">
+              <h4>{callHoldDecision === 'call' ? 'Call reviewed' : 'You held the call'}</h4>
+              <p>{callHoldScore.message} {callHoldDecision === 'call' ? 'You called ' + callHoldResult.result.leader.name + ' (' + callHoldResult.result.leader.party + ').' : ''} The declared 2024 winner was {callHoldResult.declaredWinner.name} ({callHoldResult.declaredWinner.party}).</p>
+            </div> : <div className="scenario-run-toolbar">
+              <button type="button" className="primary-action" onClick={() => { markCallHoldEdited(); setCallHoldDecision('call'); }}>Call {callHoldResult.result.leader.name}</button>
+              <button type="button" className="secondary-action" onClick={() => { markCallHoldEdited(); setCallHoldDecision('hold'); }}>Hold</button>
+              {callHoldStage < 3 && <button type="button" className="secondary-action" onClick={() => {
+                markCallHoldEdited();
+                setCallHoldStage((stage) => Math.min(3, Number(stage) + 1));
+              }}>Reveal next synthetic batch</button>}
+            </div>}
+          </>}
+          <button type="button" className="secondary-action" onClick={() => {
+            markCallHoldEdited();
+            const currentIndex = Math.max(0, callHoldSeats.findIndex((seat) => seat.id === callHoldSeat?.id));
+            const nextSeat = callHoldSeats[(currentIndex + 1) % callHoldSeats.length];
+            if (nextSeat) setCallHoldSeatId(nextSeat.id);
+            setCallHoldRound((round) => Number(round) + 1);
+            setCallHoldStage(1);
+            setCallHoldDecision(null);
+          }} disabled={!callHoldSeats.length}>Next seeded round</button>
+          {callHoldTouched && <p className="note">This round's inputs and count stage are included in the replay link. Candidate counts are recalculated from the pinned release when the link opens.</p>}
         </fieldset>
       </details>
       <details className="scenario-local-workspace">
