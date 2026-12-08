@@ -1,5 +1,6 @@
-import React, { useMemo } from 'react';
-import { makeConstituencyDossier } from '../lib/constituency-dossier.mjs';
+import React, { useMemo, useState } from 'react';
+import { downloadCsvRows } from '../lib/share';
+import { CONSTITUENCY_DOSSIER_METHOD_VERSION, makeConstituencyDossier, makeConstituencyDossierCsv } from '../lib/constituency-dossier.mjs';
 
 const number = (value) => Number.isFinite(value) ? new Intl.NumberFormat('en-GB').format(value) : 'Not reported';
 const percentage = (value) => Number.isFinite(value) ? `${(value * 100).toFixed(1)}%` : 'Not reported';
@@ -23,6 +24,7 @@ function ResultFacts({ label, row }) {
 }
 
 export default function ConstituencyDossier({ seat, replay, onOpenCurrentSeat = () => {}, onOpenCompare = () => {} }) {
+  const [message, setMessage] = useState('');
   const dossier = useMemo(() => {
     if (replay?.status !== 'ready' || !replay.data) return null;
     return makeConstituencyDossier({
@@ -37,6 +39,31 @@ export default function ConstituencyDossier({ seat, replay, onOpenCurrentSeat = 
 
   const declaredSource = sourceFor(replay?.data, replay?.data?.election);
   const notionalSource = sourceFor(replay?.data, replay?.data?.comparison);
+  const exportCsv = () => {
+    const csv = makeConstituencyDossierCsv({ dossier, seat, release: replay.data.release,
+      declaredDescriptor: replay.data.election, notionalDescriptor: replay.data.comparison,
+      declaredSource, notionalSource });
+    downloadCsvRows(`gennytracks-seat-dossier-${seat.id}.csv`, csv.headers, csv.rows);
+    setMessage('Sourced dossier CSV downloaded with the exact data-release and method pins.');
+  };
+  const copyReplayLink = async () => {
+    if (typeof window === 'undefined') return;
+    const url = new URL(window.location.href);
+    const isPinnedSeatLink = url.searchParams.get('view') === 'seat'
+      && url.searchParams.get('seat') === seat.id
+      && url.searchParams.get('dataRelease') === replay?.data?.release?.releaseId
+      && url.searchParams.get('dataHash') === replay?.data?.release?.contentHash;
+    if (!isPinnedSeatLink) {
+      setMessage('The address has not finished recording this seat and release pin. Wait a moment, then copy the address bar.');
+      return;
+    }
+    try {
+      await window.navigator.clipboard.writeText(url.href);
+      setMessage('Pinned seat replay link copied. It opens this seat with the same verified archived release.');
+    } catch {
+      setMessage('Clipboard access is unavailable. The address bar contains the pinned seat replay link.');
+    }
+  };
 
   return <details className="comparison-sources seat-evidence-dossier">
     <summary>2019 notional → 2024 constituency evidence</summary>
@@ -89,6 +116,12 @@ export default function ConstituencyDossier({ seat, replay, onOpenCurrentSeat = 
       <p className="note">Source: {declaredSource?.name || replay.data.election.sourceName || '2024 declared results'}{declaredSource?.url && <> — <a href={declaredSource.url} target="_blank" rel="noreferrer">open source</a></>}{declaredSource?.license || replay.data.election.sourceLicense ? `; ${declaredSource?.license || replay.data.election.sourceLicense}` : ''}.</p>
       <p className="note">Source: {notionalSource?.name || replay.data.comparison.sourceName || 'published 2019 notional results'}{notionalSource?.url && <> — <a href={notionalSource.url} target="_blank" rel="noreferrer">open source</a></>}{notionalSource?.license || replay.data.comparison.sourceLicense ? `; ${notionalSource?.license || replay.data.comparison.sourceLicense}` : ''}.</p>
       <p className="note">Verified release {replay.data.release.releaseId}; SHA-256 {replay.data.release.contentHash}. Release files were loaded through the existing archived replay verifier.</p>
+      <p className="note">Dossier method {CONSTITUENCY_DOSSIER_METHOD_VERSION}: exact constituency code and boundary-set match; party differences only for identical labels present in both sources; no imputation.</p>
+      <div className="discovery-actions">
+        <button type="button" className="secondary-action" onClick={exportCsv}>Download sourced dossier CSV</button>
+        <button type="button" className="secondary-action" onClick={copyReplayLink}>Copy pinned seat replay link</button>
+      </div>
+      {message && <p className="note" role="status">{message}</p>}
       <button type="button" className="primary-action" onClick={onOpenCompare}>Open Compare with this seat selected</button>
     </>}
   </details>;
