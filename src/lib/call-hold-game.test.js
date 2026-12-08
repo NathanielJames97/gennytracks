@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import {
-  CALL_HOLD_MODEL_VERSION, calculateCallHoldRound, callHoldSeatOptions,
+  CALL_HOLD_MODEL_VERSION, calculateCallHoldRound, callHoldSeatOptions, describeRemainingVoteMargin,
   isCallHoldEligibleSeat, scoreCallHoldDecision,
 } from './call-hold-game';
 
@@ -51,5 +51,19 @@ describe('seeded Call or Hold historical sandbox', () => {
     expect(correctLate).toMatchObject({ points: 1, correct: true });
     expect(scoreCallHoldDecision('call', 'loser', 'winner', 2)).toMatchObject({ points: -3, correct: false });
     expect(scoreCallHoldDecision('hold', '', 'winner', 1)).toMatchObject({ points: 0, correct: null });
+  });
+
+  test('explains a reachable tie without calling the margin safe', () => {
+    const explanation = describeRemainingVoteMargin({
+      leader: { name: 'Later-order candidate' },
+      runnerUp: { name: 'Earlier-order candidate' },
+      runnerUpToTie: 25,
+      runnerUpToPass: 26,
+      remainingVotes: 25,
+      runnerUpWinsTie: true,
+    });
+    expect(explanation).toContain('A tie remains reachable');
+    expect(explanation).toContain('would award that tie to Earlier-order candidate');
+    expect(explanation).not.toMatch(/mathematically safe|cannot be caught/i);
   });
 });

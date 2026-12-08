@@ -89,6 +89,7 @@ export function calculateCallHoldRound({ seat, releaseId, releaseHash, round = 1
         marginVotes: current[0].sampledVotes - current[1].sampledVotes,
         runnerUpToTie: current[0].sampledVotes - current[1].sampledVotes,
         runnerUpToPass: current[0].sampledVotes - current[1].sampledVotes + 1,
+        runnerUpWinsTie: Number(current[1].id.split(':')[1]) < Number(current[0].id.split(':')[1]),
       });
     }
   }
@@ -111,6 +112,19 @@ export function calculateCallHoldRound({ seat, releaseId, releaseHash, round = 1
       party: String(declaredWinner.partyGroup || declaredWinner.party || 'Independent'),
     },
   };
+}
+
+export function describeRemainingVoteMargin(result) {
+  if (!result?.leader || !result?.runnerUp) return 'There is not enough declared candidate data to explain the remaining-vote margin.';
+  if (result.runnerUpToTie > result.remainingVotes) {
+    return `Even if all ${result.remainingVotes.toLocaleString('en-GB')} remaining ballots went to ${result.runnerUp.name}, they would still trail; a tie or pass is not reachable in this synthetic count.`;
+  }
+  if (result.runnerUpToPass > result.remainingVotes) {
+    return result.runnerUpWinsTie
+      ? `A tie remains reachable if all remaining ballots went to ${result.runnerUp.name}. Source candidate order would award that tie to ${result.runnerUp.name}; the counted margin does not rule out a different winner.`
+      : `A tie remains reachable if all remaining ballots went to ${result.runnerUp.name}. Source candidate order would award it to ${result.leader.name}, but the counted margin alone does not label the round safe.`;
+  }
+  return `The runner-up can tie or pass within the remaining ballots, so the lead could still change. This is a bound on the synthetic count, not a likelihood estimate.`;
 }
 
 export function scoreCallHoldDecision(decision, calledCandidateId, declaredWinnerId, stage) {

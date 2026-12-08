@@ -70,6 +70,7 @@ function compactElectionNight(value, releaseId, releaseHash, seatIds = []) {
   const withdrawal = isRecord(cards.withdrawal) ? cards.withdrawal : {};
   const turnout = isRecord(cards.turnout) ? cards.turnout : {};
   const callHold = value.callHold;
+  const heldStages = callHold?.heldStages === undefined ? [] : callHold.heldStages;
   const withdrawalTransfer = Number(withdrawal.transferPercent);
   const withdrawalAbstention = Number(withdrawal.abstentionPercent);
   const turnoutShareA = Number(turnout.shareA);
@@ -88,7 +89,11 @@ function compactElectionNight(value, releaseId, releaseHash, seatIds = []) {
     || !String(callHold.seatId || '').trim()
     || (seatIds.length > 0 && !seatIds.includes(String(callHold.seatId)))
     || !Number.isInteger(Number(callHold.stage)) || Number(callHold.stage) < 1 || Number(callHold.stage) > 3
-    || ![null, 'call', 'hold'].includes(callHold.decision))) return null;
+    || ![null, 'call', 'hold'].includes(callHold.decision)
+    || !Array.isArray(heldStages) || heldStages.length > 2
+    || new Set(heldStages).size !== heldStages.length
+    || heldStages.some((stage) => !Number.isInteger(stage)
+      || stage < 1 || stage >= Number(callHold.stage)))) return null;
   const compact = {
     format: ELECTION_NIGHT_SHARE_FORMAT,
     modelVersion: value.modelVersion || 'matched-seat-transfer-v1',
@@ -129,6 +134,7 @@ function compactElectionNight(value, releaseId, releaseHash, seatIds = []) {
       stage: Number(callHold.stage),
       decision: callHold.decision,
     };
+    if (heldStages.length) compact.callHold.heldStages = heldStages.map(Number);
   }
   return compact;
 }

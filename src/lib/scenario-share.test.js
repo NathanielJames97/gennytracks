@@ -70,7 +70,7 @@ describe('versioned scenario share inputs', () => {
       callHold: {
         format: CALL_HOLD_SHARE_FORMAT, modelVersion: CALL_HOLD_SHARE_MODEL,
         releaseId, releaseHash, scope: 'GB', hypothetical: true,
-        seatId: 'E00000005', round: 3, stage: 2, decision: 'call',
+        seatId: 'E00000005', round: 3, stage: 2, decision: 'call', heldStages: [1],
       },
       cards: {
         withdrawal: { enabled: true, seatId: 'E00000003', candidateId: 'candidate:2:Example', recipientParty: 'Labour', transferPercent: 37, abstentionPercent: 63 },
@@ -90,7 +90,7 @@ describe('versioned scenario share inputs', () => {
       callHold: {
         format: CALL_HOLD_SHARE_FORMAT, modelVersion: CALL_HOLD_SHARE_MODEL,
         releaseId, releaseHash, scope: 'GB', hypothetical: true,
-        seatId: 'E00000005', round: 3, stage: 2, decision: 'call',
+        seatId: 'E00000005', round: 3, stage: 2, decision: 'call', heldStages: [1],
       },
       cards: electionNight.cards,
     });
@@ -121,6 +121,7 @@ describe('versioned scenario share inputs', () => {
     expect(pack({ ...base.callHold, releaseId: 'other-release' }).ok).toBe(false);
     expect(pack({ ...base.callHold, stage: 4 }).ok).toBe(false);
     expect(pack({ ...base.callHold, seatId: 'N09000001' }).ok).toBe(false);
+    expect(pack({ ...base.callHold, heldStages: [1] }).ok).toBe(false);
   });
 
   test('keeps existing Election Night replay inputs readable without a Call or Hold card', () => {

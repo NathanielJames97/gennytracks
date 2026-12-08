@@ -7,7 +7,9 @@ import {
 } from '../lib/multi-party-scenario';
 import { num, pct, pp } from '../lib/analysis';
 import { ELECTION_NIGHT_SHARE_FORMAT, CALL_HOLD_SHARE_FORMAT, CALL_HOLD_SHARE_MODEL } from '../lib/scenario-share';
-import { calculateCallHoldRound, callHoldSeatOptions, scoreCallHoldDecision } from '../lib/call-hold-game';
+import {
+  calculateCallHoldRound, callHoldSeatOptions, describeRemainingVoteMargin, scoreCallHoldDecision,
+} from '../lib/call-hold-game';
 
 const COUNTRY_SCOPES = ['England', 'Scotland', 'Wales'];
 
@@ -157,6 +159,13 @@ export default function ScenarioLab({
   const savedWithdrawal = savedNight?.cards?.withdrawal || {};
   const savedTurnout = savedNight?.cards?.turnout || {};
   const savedCallHold = savedNight?.callHold || null;
+  const savedHeldStages = savedCallHold?.heldStages;
+  const invalidCallHoldHistory = savedCallHold && savedHeldStages !== undefined && (
+    !Array.isArray(savedHeldStages) || savedHeldStages.length > 2
+    || new Set(savedHeldStages).size !== savedHeldStages.length
+    || savedHeldStages.some((stage) => !Number.isInteger(stage)
+      || stage < 1 || stage >= Number(savedCallHold.stage))
+  );
   const nightReplayError = scenario.electionNight && !savedNight
     ? 'This Election Night replay uses an unsupported input format; open a link made by the current simulator.'
     : savedNight && (savedNight.releaseId !== dataReleaseId || savedNight.releaseHash !== dataReleaseHash)
@@ -178,7 +187,8 @@ export default function ScenarioLab({
           || !Number.isSafeInteger(Number(savedCallHold.round)) || Number(savedCallHold.round) < 1
           || !String(savedCallHold.seatId || '').trim()
           || !Number.isInteger(Number(savedCallHold.stage)) || Number(savedCallHold.stage) < 1 || Number(savedCallHold.stage) > 3
-          || ![null, 'call', 'hold'].includes(savedCallHold.decision))))
+          || ![null, 'call', 'hold'].includes(savedCallHold.decision)
+          || invalidCallHoldHistory)))
         ? 'This Election Night replay uses unsupported model assumptions; current results have not been substituted.'
       : '';
   const [seatQuery, setSeatQuery] = useState('');
@@ -218,6 +228,7 @@ export default function ScenarioLab({
   const [callHoldRound, setCallHoldRound] = useState(savedCallHold?.round ?? 1);
   const [callHoldStage, setCallHoldStage] = useState(savedCallHold?.stage ?? 1);
   const [callHoldDecision, setCallHoldDecision] = useState(savedCallHold?.decision ?? null);
+  const [callHoldHeldStages, setCallHoldHeldStages] = useState(Array.isArray(savedHeldStages) ? savedHeldStages.map(Number) : []);
   const [callHoldTouched, setCallHoldTouched] = useState(Boolean(savedCallHold));
   const [callHoldUserEdited, setCallHoldUserEdited] = useState(false);
   const [nightTouched, setNightTouched] = useState(Boolean(scenario.electionNight));
@@ -227,6 +238,7 @@ export default function ScenarioLab({
   const [savedScenario, saveScenario] = useStoredScenario();
   const [namedRuns, saveNamedRuns] = useStoredRuns();
   const markCallHoldEdited = () => {
+    if (!callHoldSeatId && callHoldSeat?.id) setCallHoldSeatId(callHoldSeat.id);
     setCallHoldTouched(true);
     setCallHoldUserEdited(true);
     setNightTouched(true);
@@ -440,6 +452,9 @@ export default function ScenarioLab({
   const callHoldSeats = useMemo(() => callHoldSeatOptions(seats), [seats]);
   const callHoldSeat = callHoldSeats.find((seat) => seat.id === callHoldSeatId)
     || (!savedCallHold ? callHoldSeats[0] : null) || null;
+  useEffect(() => {
+    if (!callHoldSeatId && !savedCallHold && callHoldSeats.length) setCallHoldSeatId(callHoldSeats[0].id);
+  }, [callHoldSeatId, savedCallHold, callHoldSeats]);
   const withdrawalSeat = nightCardSeatOptions.find((seat) => seat.id === withdrawalSeatId) || nightCardSeatOptions[0] || null;
   const withdrawalCandidates = withdrawalSeat?.simulatedCandidates || [];
   const activeWithdrawnCandidate = withdrawalCandidates.find((row) => row.id === withdrawnCandidateId)
@@ -497,8 +512,9 @@ export default function ScenarioLab({
       round: Number(callHoldRound),
       stage: Number(callHoldStage),
       decision: callHoldDecision,
+      ...(callHoldHeldStages.length ? { heldStages: callHoldHeldStages } : {}),
     } } : {}),
-  }), [dataReleaseId, dataReleaseHash, nightTargetParty, nightCounterParty, nightGainSeat, nightGainSeatId, nightOffsetSeat, nightOffsetSeatId, nightBudgetVotes, nightBudgetPool, nightStage, withdrawalEnabled, withdrawalSeat, withdrawalSeatId, activeWithdrawnCandidate, withdrawnCandidateId, activeWithdrawalRecipient, withdrawalRecipient, withdrawalTransferPercent, turnoutEnabled, turnoutSeat, turnoutSeatId, activeTurnoutPartyA, turnoutPartyA, activeTurnoutPartyB, turnoutPartyB, turnoutVotes, turnoutShareA, callHoldTouched, savedCallHold, callHoldSeat, callHoldSeatId, callHoldRound, callHoldStage, callHoldDecision]);
+  }), [dataReleaseId, dataReleaseHash, nightTargetParty, nightCounterParty, nightGainSeat, nightGainSeatId, nightOffsetSeat, nightOffsetSeatId, nightBudgetVotes, nightBudgetPool, nightStage, withdrawalEnabled, withdrawalSeat, withdrawalSeatId, activeWithdrawnCandidate, withdrawnCandidateId, activeWithdrawalRecipient, withdrawalRecipient, withdrawalTransferPercent, turnoutEnabled, turnoutSeat, turnoutSeatId, activeTurnoutPartyA, turnoutPartyA, activeTurnoutPartyB, turnoutPartyB, turnoutVotes, turnoutShareA, callHoldTouched, savedCallHold, callHoldSeat, callHoldSeatId, callHoldRound, callHoldStage, callHoldDecision, callHoldHeldStages]);
   const otherNightInputInvalid = savedNight && !nightEdited && (
     !nightIncomingOptions.some((seat) => seat.id === savedNight.gainSeatId)
     || !nightOffsetOptions.some((seat) => seat.id === savedNight.offsetSeatId)
@@ -525,6 +541,14 @@ export default function ScenarioLab({
   const callHoldScore = callHoldDecision && callHoldResult.result
     ? scoreCallHoldDecision(callHoldDecision, callHoldDecision === 'call' ? callHoldResult.result.leader.id : '', callHoldResult.declaredWinner.id, callHoldStage)
     : null;
+  const revealNextCallHoldStage = () => {
+    markCallHoldEdited();
+    if (callHoldDecision === 'hold') {
+      setCallHoldHeldStages((stages) => [...new Set([...stages, Number(callHoldStage)])].sort((a, b) => a - b));
+    }
+    setCallHoldStage((stage) => Math.min(3, Number(stage) + 1));
+    setCallHoldDecision(null);
+  };
   const nightInputFingerprint = JSON.stringify([nightTargetParty, nightCounterParty, nightGainSeat?.id, nightOffsetSeat?.id, nightBudgetVotes]);
   const previousNightInputFingerprint = useRef(nightInputFingerprint);
   useEffect(() => {
@@ -929,6 +953,7 @@ export default function ScenarioLab({
               setCallHoldSeatId(event.target.value);
               setCallHoldStage(1);
               setCallHoldDecision(null);
+              setCallHoldHeldStages([]);
             }}>
               {callHoldSeats.map((seat) => <option key={seat.id} value={seat.id}>{seat.name} - {seat.region || seat.country}</option>)}
             </select></label>
@@ -944,19 +969,21 @@ export default function ScenarioLab({
                 <th scope="row">{candidate.name}</th><td>{candidate.party}</td><td className="num">{num(candidate.sampledVotes)}</td>
               </tr>)}</tbody>
             </table></div>
-            <p className="note">Remaining-vote margin: {callHoldResult.result.runnerUp.name} needs {num(callHoldResult.result.runnerUpToTie)} votes to tie, or {num(callHoldResult.result.runnerUpToPass)} to pass the current leader. {callHoldResult.result.runnerUpToPass > callHoldResult.result.remainingVotes
-              ? 'That is more than all remaining ballots, so this runner-up cannot pass the leader in this synthetic round.'
-              : 'That is within the remaining ballots, so the lead could still change.'} This is a mathematical bound on the remaining count, not a likelihood estimate.</p>
-            {callHoldDecision && callHoldScore ? <div className="election-night-call" aria-live="polite">
-              <h4>{callHoldDecision === 'call' ? 'Call reviewed' : 'You held the call'}</h4>
-              <p>{callHoldScore.message} {callHoldDecision === 'call' ? 'You called ' + callHoldResult.result.leader.name + ' (' + callHoldResult.result.leader.party + ').' : ''} The declared 2024 winner was {callHoldResult.declaredWinner.name} ({callHoldResult.declaredWinner.party}).</p>
+            <p className="note">Remaining-vote margin: {callHoldResult.result.runnerUp.name} needs {num(callHoldResult.result.runnerUpToTie)} votes to tie, or {num(callHoldResult.result.runnerUpToPass)} to pass. {describeRemainingVoteMargin(callHoldResult.result)} This is a mathematical bound on the synthetic count, not a likelihood estimate.</p>
+            {callHoldHeldStages.length > 0 && <p className="note">You held without calling after stage{callHoldHeldStages.length === 1 ? '' : 's'} {callHoldHeldStages.join(', ')}; those holds added no points.</p>}
+            {callHoldDecision === 'call' && callHoldScore ? <div className="election-night-call" aria-live="polite">
+              <h4>Call reviewed</h4>
+              <p>{callHoldScore.message} You called {callHoldResult.result.leader.name} ({callHoldResult.result.leader.party}). The declared 2024 winner was {callHoldResult.declaredWinner.name} ({callHoldResult.declaredWinner.party}).</p>
+            </div> : callHoldDecision === 'hold' ? <div className="election-night-call" aria-live="polite">
+              <h4>Held at stage {callHoldStage}</h4>
+              <p>No points were added or deducted. {callHoldStage < 3
+                ? 'No winner is revealed yet; continue the synthetic count when you are ready.'
+                : 'This was the final batch. The declared 2024 winner was ' + callHoldResult.declaredWinner.name + ' (' + callHoldResult.declaredWinner.party + ').'}</p>
+              {callHoldStage < 3 && <button type="button" className="secondary-action" onClick={revealNextCallHoldStage}>Reveal next synthetic batch</button>}
             </div> : <div className="scenario-run-toolbar">
               <button type="button" className="primary-action" onClick={() => { markCallHoldEdited(); setCallHoldDecision('call'); }}>Call {callHoldResult.result.leader.name}</button>
               <button type="button" className="secondary-action" onClick={() => { markCallHoldEdited(); setCallHoldDecision('hold'); }}>Hold</button>
-              {callHoldStage < 3 && <button type="button" className="secondary-action" onClick={() => {
-                markCallHoldEdited();
-                setCallHoldStage((stage) => Math.min(3, Number(stage) + 1));
-              }}>Reveal next synthetic batch</button>}
+              {callHoldStage < 3 && <button type="button" className="secondary-action" onClick={revealNextCallHoldStage}>Reveal next synthetic batch</button>}
             </div>}
           </>}
           <button type="button" className="secondary-action" onClick={() => {
@@ -967,6 +994,7 @@ export default function ScenarioLab({
             setCallHoldRound((round) => Number(round) + 1);
             setCallHoldStage(1);
             setCallHoldDecision(null);
+            setCallHoldHeldStages([]);
           }} disabled={!callHoldSeats.length}>Next seeded round</button>
           {callHoldTouched && <p className="note">This round's inputs and count stage are included in the replay link. Candidate counts are recalculated from the pinned release when the link opens.</p>}
         </fieldset>

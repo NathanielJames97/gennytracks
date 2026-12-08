@@ -1788,4 +1788,5 @@ button:disabled { opacity: 0.45; cursor: default; }
   .scenario-run-list li > span { flex-basis: 100%; }
   .election-night-lab { padding: 10px; }
   .election-night-controls { grid-template-columns: minmax(0, 1fr); }
+  .call-hold-card .election-night-call > .secondary-action { min-height: 42px; margin-top: 8px; }
 }
