@@ -10,6 +10,12 @@ export default function PrivateScenarioLibrary({ currentState, onOpen, onMarkPri
   const [editingId, setEditingId] = useState('');
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
+  const [reviewTarget, setReviewTarget] = useState(null);
+  const [reviewRows, setReviewRows] = useState([]);
+  const [includeEditorialDraft, setIncludeEditorialDraft] = useState(false);
+  const [expiryDays, setExpiryDays] = useState(7);
+  const [reviewLink, setReviewLink] = useState('');
+  const [reviewMessage, setReviewMessage] = useState('');
   const isInvestigation = currentState?.view === 'compare';
   const workLabel = isInvestigation ? 'newsroom brief' : 'scenario';
   const readyToSave = isInvestigation
@@ -94,6 +100,63 @@ export default function PrivateScenarioLibrary({ currentState, onOpen, onMarkPri
     }
   }
 
+  async function openReviews(row) {
+    setReviewTarget(row);
+    setReviewRows([]);
+    setReviewLink('');
+    setReviewMessage('Loading review links.');
+    try {
+      const result = await readJsonResponse(await fetch(`/api/private/reviews?scenarioId=${encodeURIComponent(row.id)}`, {
+        credentials: 'same-origin', cache: 'no-store',
+      }));
+      setReviewRows(result.reviews || []);
+      setReviewMessage('Review links grant read-only access to a frozen copy.');
+    } catch {
+      setReviewMessage('The newsroom review service is unavailable. No link was created.');
+    }
+  }
+
+  async function createReviewLink() {
+    if (!reviewTarget) return;
+    setBusy(true);
+    setReviewLink('');
+    setReviewMessage('Creating a read-only review link for the saved version.');
+    try {
+      const result = await readJsonResponse(await fetch('/api/private/reviews', {
+        method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ scenarioId: reviewTarget.id, includeEditorialDraft, expiryDays }),
+      }));
+      setReviewLink(result.link);
+      await openReviews(reviewTarget);
+      setReviewLink(result.link);
+      setReviewMessage(includeEditorialDraft
+        ? 'The frozen review copy includes the editorial draft you selected.'
+        : 'The frozen review copy excludes editorial draft text and private notes.');
+    } catch (error) {
+      setReviewMessage(error.status === 409
+        ? 'This investigation already has five active review links. Revoke or wait for one to expire.'
+        : 'A review link could not be created. The investigation remains private.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function revokeReview(link) {
+    if (!reviewTarget || !window.confirm('Revoke this review link now? Anyone using it will lose access.')) return;
+    setBusy(true);
+    try {
+      await readJsonResponse(await fetch(`/api/private/reviews?scenarioId=${encodeURIComponent(reviewTarget.id)}&reviewId=${encodeURIComponent(link.id)}`, {
+        method: 'DELETE', credentials: 'same-origin',
+      }));
+      await openReviews(reviewTarget);
+      setReviewMessage('Review link revoked. It can no longer open the saved copy.');
+    } catch {
+      setReviewMessage('The review link could not be revoked.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <section className="private-scenario-library" aria-labelledby="private-scenarios-title">
       <div className="private-library-heading">
@@ -138,6 +201,8 @@ export default function PrivateScenarioLibrary({ currentState, onOpen, onMarkPri
                       <div className="admin-actions">
                         <button className="access-secondary" type="button" disabled={busy || !row.state}
                           onClick={() => { setName(row.name); setEditingId(row.id); onOpen(row); setMessage(`Opened privately. Save changes to update “${row.name}”.`); }}>Open and edit</button>
+                        {row.state?.view === 'compare' && <button className="access-secondary" type="button" disabled={busy}
+                          onClick={() => { setIncludeEditorialDraft(false); setExpiryDays(7); void openReviews(row); }}>Newsroom review</button>}
                         <button className="access-secondary" type="button" disabled={busy}
                           onClick={() => remove(row)}>Delete</button>
                       </div>
@@ -148,6 +213,53 @@ export default function PrivateScenarioLibrary({ currentState, onOpen, onMarkPri
               </tbody>
             </table>
           </div>
+          {reviewTarget && (
+            <section className="private-review-panel" aria-labelledby="private-review-title">
+              <h3 id="private-review-title">Review links for “{reviewTarget.name}”</h3>
+              <p>Each link opens this saved version in read-only mode. It does not publish the investigation. Anyone holding a link can read its selected scope until expiry or revocation.</p>
+              <label className="private-review-draft-optin">
+                <input type="checkbox" checked={includeEditorialDraft} disabled={busy}
+                  onChange={(event) => setIncludeEditorialDraft(event.target.checked)} />
+                Include the working headline, question, angle, source checks, caption and alt text. These draft fields stay excluded unless you select this.
+              </label>
+              <label>Link expiry
+                <select value={expiryDays} disabled={busy} onChange={(event) => setExpiryDays(Number(event.target.value))}>
+                  <option value="1">1 day</option><option value="7">7 days</option><option value="30">30 days</option>
+                </select>
+              </label>
+              <div className="admin-actions">
+                <button className="access-primary" type="button" disabled={busy} onClick={() => void createReviewLink()}>
+                  {busy ? 'Working.' : 'Create read-only link'}
+                </button>
+                <button className="access-secondary" type="button" disabled={busy} onClick={() => { setReviewTarget(null); setReviewLink(''); setReviewMessage(''); }}>
+                  Close
+                </button>
+              </div>
+              {reviewLink && <div className="private-review-link-field">
+                <label htmlFor="new-private-review-link">New review link (copy it now; the token cannot be shown again)</label>
+                <input id="new-private-review-link" type="url" value={reviewLink} readOnly onFocus={(event) => event.target.select()} />
+                <button className="access-secondary" type="button" onClick={() => {
+                  if (navigator.clipboard?.writeText) navigator.clipboard.writeText(reviewLink).then(
+                    () => setReviewMessage('Review link copied. Share it only with the intended reviewer.'),
+                    () => setReviewMessage('Select and copy the review link from the field above.'),
+                  );
+                  else setReviewMessage('Select and copy the review link from the field above.');
+                }}>Copy link</button>
+              </div>}
+              <p role="status" aria-live="polite" className="access-feedback">{reviewMessage}</p>
+              <h4>Existing links</h4>
+              <ul className="private-review-links">
+                {reviewRows.map((link) => {
+                  const inactive = link.revokedAt || link.expiresAt <= Math.floor(Date.now() / 1000);
+                  return <li key={link.id}>
+                    <span>{link.includesEditorialDraft ? 'Editorial draft included' : 'Evidence only'} · {inactive ? (link.revokedAt ? 'Revoked' : 'Expired') : `Expires ${new Date(link.expiresAt * 1000).toLocaleString()}`}</span>
+                    {!inactive && <button className="access-secondary" type="button" disabled={busy} onClick={() => void revokeReview(link)}>Revoke</button>}
+                  </li>;
+                })}
+                {!reviewRows.length && <li>No review links created for this investigation.</li>}
+              </ul>
+            </section>
+          )}
           {message && <p role="status" className="access-feedback">{message}</p>}
         </>
       )}
