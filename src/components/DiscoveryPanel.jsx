@@ -177,7 +177,7 @@ export default function DiscoveryPanel({ seats = [], currentResults = null, noti
               <p className="note">{round.missingPolicy} Source values refer to the declared 2024 result on 2024 constituency boundaries. Nations represented: {round.coverage.countries.join(', ')}.{round.coverage.excludedCountries.length ? ` Missing eligible data for: ${round.coverage.excludedCountries.join(', ')}.` : ' England, Scotland, Wales and Northern Ireland are all represented.'} This uses UK results, not a GB-only poll.</p>
               <div className="discovery-actions">
                 {round.options.map((option) => <button key={option.id} type="button" className="secondary-action" onClick={() => onOpenSeat(option.id)}>Open {option.name}</button>)}
-                <button type="button" className="primary-action" onClick={() => onCompare(round.options.map((option) => option.id))}>Compare these three seats</button>
+                <button type="button" className="primary-action" onClick={() => onCompare(round.options.map((option) => option.id))}>Compare these {round.options.length} seats</button>
               </div>
               <p className="discovery-source">Source: <a href={challengeSource.url} target="_blank" rel="noreferrer">{challengeSource.label}</a>; {challengeSource.licence || 'licence not reported'}. Data release {round.releaseId}; method {round.methodVersion}.</p>
             </div>}

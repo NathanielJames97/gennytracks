@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { CONSTITUENCY_DOSSIER_METHOD_VERSION, makeConstituencyDossier, makeConstituencyDossierCsv } from '../src/lib/constituency-dossier.mjs';
+import { makeDiscoveryChallenge } from '../src/lib/discovery.js';
 import { loadResearchReplay } from '../src/lib/research-replay.mjs';
 
 const readJson = async (path) => JSON.parse(await readFile(path, 'utf8'));
@@ -21,6 +22,15 @@ assert.equal(replay.election.isNotional, false);
 assert.equal(replay.comparison.isNotional, true);
 assert.equal(replay.election.boundarySetId, replay.comparison.boundarySetId);
 
+const challengeDate = '2026-12-08';
+const challenge = makeDiscoveryChallenge(replay.seats, challengeDate, pointer.releaseId);
+assert.ok(challenge, 'pinned 2024 results produce a real national discovery round');
+assert.equal(challenge.releaseId, pointer.releaseId);
+assert.equal(challenge.date, challengeDate);
+assert.equal(challenge.resultType, 'declared result');
+assert.equal(challenge.boundarySetId, '2024');
+assert.ok(challenge.source.url);
+
 const byCountry = new Map();
 for (const seat of replay.seats) if (!byCountry.has(seat.country)) byCountry.set(seat.country, seat);
 for (const country of ['England', 'Scotland', 'Wales', 'Northern Ireland']) {
@@ -33,6 +43,19 @@ for (const country of ['England', 'Scotland', 'Wales', 'Northern Ireland']) {
   assert.equal(dossier.declared.id, dossier.notional.id);
   assert.equal(dossier.boundarySetId, '2024');
   if (country === 'Scotland') assert.ok(dossier.declared.candidates?.length > 0, 'Scotland sample includes named 2024 candidates');
+}
+
+const challengeCountries = new Set(challenge.options.map((option) => option.country));
+assert.ok(challenge.options.length >= 3 && challenge.options.length <= 4);
+assert.equal(challengeCountries.size, challenge.options.length, 'challenge options represent distinct UK nations');
+for (const option of challenge.options) {
+  const seat = replay.seats.find((row) => row.id === option.id);
+  assert.ok(seat, `challenge seat ${option.id} exists in the pinned release`);
+  assert.equal(option.boundarySetId, '2024');
+  const dossier = makeConstituencyDossier({ seatId: seat.id, seatBoundarySetId: seat.boundarySetId,
+    declaredDescriptor: replay.election, declaredRows: replay.seats,
+    notionalDescriptor: replay.comparison, notionalRows: replay.comparisonSeats });
+  assert.equal(dossier.status, 'ready', `challenge route to ${seat.name} opens its same-boundary dossier`);
 }
 
 const nonYorkshire = byCountry.get('Scotland');
@@ -80,4 +103,4 @@ const unavailable = await loadResearchReplay({ releaseId: 'gtr-00000000000000000
   electionId: '2024', compareId: '2019-notional-2024', baseUrl: 'https://test/data/', fetcher });
 assert.equal(unavailable.status, 'archive-unavailable');
 
-console.log(`Verified ${replay.seats.length} declared seats and ${replay.comparisonSeats.length} notional seats from pinned ${pointer.releaseId}; England, Scotland, Wales and Northern Ireland dossiers pair on 2024 boundaries; missing values stay missing.`);
+console.log(`Verified ${replay.seats.length} declared and ${replay.comparisonSeats.length} notional seats from pinned ${pointer.releaseId}; ${challenge.options.map((option) => `${option.name} (${option.country})`).join(', ')} challenge choices open same-boundary dossiers; all four UK nations have coverage; missing values stay missing.`);
