@@ -46,6 +46,7 @@ const csv = makeConstituencyDossierCsv({ dossier: paired, seat: nonYorkshire, re
   declaredDescriptor: replay.election, notionalDescriptor: replay.comparison,
   declaredSource: sourceById.get(replay.election.sourceId), notionalSource: sourceById.get(replay.comparison.sourceId) });
 assert.ok(csv.rows.some((row) => row[csv.headers.indexOf('record_type')] === 'declared-candidate'));
+assert.ok(csv.rows.every((row) => row.length === csv.headers.length), 'CSV rows align with the declared schema');
 assert.equal(csv.rows[0][csv.headers.indexOf('data_release_sha256')], pointer.contentHash);
 assert.equal(csv.rows[0][csv.headers.indexOf('method_version')], CONSTITUENCY_DOSSIER_METHOD_VERSION);
 assert.ok(csv.rows[0][csv.headers.indexOf('declared_source_url')]);
@@ -57,9 +58,11 @@ assert.equal(makeConstituencyDossier({ seatId: 'missing-code', seatBoundarySetId
   notionalDescriptor: replay.comparison, notionalRows: replay.comparisonSeats }).status, 'missing-result');
 
 const incomplete = makeConstituencyDossier({ seatId: 'sample', seatBoundarySetId: '2024',
-  declaredDescriptor: replay.election, declaredRows: [{ id: 'sample', boundarySetId: '2024', partyTotals: [{ party: 'Labour', votes: 10 }] }],
-  notionalDescriptor: replay.comparison, notionalRows: [{ id: 'sample', boundarySetId: '2024', partyTotals: [{ party: 'Conservative', votes: 8 }] }] });
+  declaredDescriptor: replay.election, declaredRows: [{ id: 'sample', boundarySetId: '2024', party: 'Labour', majority: 10, partyTotals: [{ party: 'Labour', votes: 10 }] }],
+  notionalDescriptor: replay.comparison, notionalRows: [{ id: 'sample', boundarySetId: '2024', party: 'Conservative', majority: 6, partyTotals: [{ party: 'Conservative', votes: 8 }] }] });
 assert.equal(incomplete.status, 'ready');
+assert.equal(incomplete.winnerPartyChanged, true);
+assert.equal(incomplete.majorityDifference, 4);
 assert.deepEqual(incomplete.partyRows.find((row) => row.party === 'Labour'),
   { party: 'Labour', declaredVotes: 10, notionalVotes: null, change: null });
 const incompleteCsv = makeConstituencyDossierCsv({ dossier: incomplete, seat: { id: 'sample', name: 'Sample seat' },
@@ -69,6 +72,9 @@ const labour = incompleteCsv.rows.find((row) => row[incompleteCsv.headers.indexO
 assert.equal(labour[incompleteCsv.headers.indexOf('votes')], 10);
 assert.equal(labour[incompleteCsv.headers.indexOf('notional_party_votes')], '');
 assert.equal(labour[incompleteCsv.headers.indexOf('vote_difference')], '');
+const changeRow = incompleteCsv.rows.find((row) => row[incompleteCsv.headers.indexOf('record_type')] === 'seat-change-summary');
+assert.equal(changeRow[incompleteCsv.headers.indexOf('winner_party_changed')], true);
+assert.equal(changeRow[incompleteCsv.headers.indexOf('majority_difference_votes')], 4);
 
 const unavailable = await loadResearchReplay({ releaseId: 'gtr-00000000000000000000',
   electionId: '2024', compareId: '2019-notional-2024', baseUrl: 'https://test/data/', fetcher });

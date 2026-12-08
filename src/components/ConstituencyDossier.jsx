@@ -88,6 +88,10 @@ export default function ConstituencyDossier({ seat, replay, onOpenCurrentSeat = 
         <ResultFacts label="2024 declared result" row={dossier.declared} />
         <ResultFacts label="2019 published notional estimate" row={dossier.notional} />
       </div>
+      <div className="dossier-change-summary" aria-label="Same-boundary comparison summary">
+        <p><strong>Leading party:</strong> {dossier.notionalWinner || 'Not reported'} in the 2019 published notional source → {dossier.declaredWinner || 'Not reported'} in the 2024 declared result. {dossier.winnerPartyChanged === null ? 'Change is not reported.' : dossier.winnerPartyChanged ? 'The leading party differs between the two source tables.' : 'The same party leads both source tables.'}</p>
+        <p><strong>Majority difference:</strong> {Number.isFinite(dossier.majorityDifference) ? `${dossier.majorityDifference > 0 ? '+' : ''}${number(dossier.majorityDifference)} votes` : 'Not reported'} (2024 declared majority minus 2019 published notional majority; this is not a swing estimate).</p>
+      </div>
       <h4>Declared 2024 candidates</h4>
       {Array.isArray(dossier.declared.candidates) && dossier.declared.candidates.length > 0 ? <div className="compare-table-wrap">
         <table className="compare-table dossier-table">
