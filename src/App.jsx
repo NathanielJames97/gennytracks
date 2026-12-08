@@ -26,7 +26,6 @@ import DiscoveryPanel from './components/DiscoveryPanel';
 import AccessPortal from './components/AccessPortal';
 import AdminPortal from './components/AdminPortal';
 import PrivateScenarioLibrary from './components/PrivateScenarioLibrary';
-import NewsroomReviewPortal from './components/NewsroomReviewPortal';
 import { redactPrivateScenarioFromShare } from './lib/private-scenario';
 import { compactScenarioForShare, expandScenarioFromShare, SCENARIO_SHARE_ENCODING } from './lib/scenario-share';
 import { ELECTION_LAB_MODEL_VERSION, ELECTION_LAB_RELEASE_ID } from './lib/election-lab.mjs';
@@ -219,13 +218,6 @@ function SimpleFeaturePanel({ title, description, children }) {
 }
 
 export default function App() {
-  if (typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('view') === 'review') {
-    return <NewsroomReviewPortal />;
-  }
-  return <ElectionApp />;
-}
-
-function ElectionApp() {
   const [routeState] = useState(readShareState);
   const [discoveryDate, setDiscoveryDate] = useState(routeState.discoveryDate || new Date().toISOString().slice(0, 10));
   const [pinnedDataReleaseId, setPinnedDataReleaseId] = useState(routeState.dataRelease || null);
