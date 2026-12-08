@@ -28,6 +28,7 @@ import AdminPortal from './components/AdminPortal';
 import PrivateScenarioLibrary from './components/PrivateScenarioLibrary';
 import NewsroomReviewPortal from './components/NewsroomReviewPortal';
 import { redactPrivateScenarioFromShare } from './lib/private-scenario';
+import { compactScenarioForShare, expandScenarioFromShare, SCENARIO_SHARE_ENCODING } from './lib/scenario-share';
 import { ELECTION_LAB_MODEL_VERSION, ELECTION_LAB_RELEASE_ID } from './lib/election-lab.mjs';
 import { ELECTION_LAB_SENSITIVITY_VERSION } from './lib/election-lab-sensitivity.mjs';
 import { downloadElectionLabCsv, downloadElectionLabPng } from './lib/election-lab-export.mjs';
@@ -322,6 +323,15 @@ function ElectionApp() {
       swing: Math.max(-15, Math.min(15, Number(routeState.swing) || 0)),
     } : {}),
   });
+  const unsupportedScenarioEncoding = Boolean(routeState.scenario?.shareEncoding
+    && routeState.scenario.shareEncoding !== SCENARIO_SHARE_ENCODING);
+  const [scenarioReplayReady, setScenarioReplayReady] = useState(
+    !routeState.scenario?.shareEncoding || unsupportedScenarioEncoding,
+  );
+  const [scenarioReplayError, setScenarioReplayError] = useState(
+    unsupportedScenarioEncoding ? 'This scenario link uses an unsupported input format.' : '',
+  );
+  const scenarioReplayRestoreAttempted = useRef(false);
   const legacyScenarioConverted = useRef(Boolean(routeState.scenario?.requestedShares));
   const [projection, setProjection] = useState(routeState.projection === '1');
   const regionFilterRef = useRef(regionFilter);
@@ -334,6 +344,7 @@ function ElectionApp() {
   partyFilterRef.current = partyFilter;
   queryRef.current = query;
   const [shareStatus, setShareStatus] = useState('');
+  const [scenarioShareError, setScenarioShareError] = useState('');
   const scenarioDescriptor = manifest?.elections?.find((item) => item.id === '2024') || null;
   const scenarioFile = useDataFile((['scenario', 'polling'].includes(tab) && electionId !== '2024') ? scenarioDescriptor?.resultsFile : null);
   const scenarioBaseSeats = electionId === '2024' ? seats : resultRows(scenarioFile.data);
@@ -351,6 +362,30 @@ function ElectionApp() {
     }));
     return { byGeography, regional };
   }, [scenarioBaseSeats]);
+  useEffect(() => {
+    if (scenarioReplayRestoreAttempted.current || routeState.scenario?.shareEncoding !== SCENARIO_SHARE_ENCODING) return;
+    if (!scenarioBaseSeats?.length || !activeDataReleaseId || !activeDataReleaseHash) return;
+    scenarioReplayRestoreAttempted.current = true;
+    if (routeState.dataRelease !== activeDataReleaseId || routeState.dataHash !== activeDataReleaseHash) {
+      setScenarioReplayError('This scenario is pinned to a different data release. Its original inputs are not available here, so newer results have not been substituted.');
+      setScenarioReplayReady(true);
+      return;
+    }
+    const restored = expandScenarioFromShare(routeState.scenario, {
+      baselineByGeography: scenarioBaselineSet.byGeography,
+      regionBaselines: scenarioBaselineSet.regional,
+      releaseId: activeDataReleaseId,
+      releaseHash: activeDataReleaseHash,
+      seatIds: scenarioBaseSeats.map((seat) => seat.id),
+    });
+    if (!restored.ok) {
+      setScenarioReplayError(restored.reason || 'The linked scenario inputs could not be replayed.');
+      setScenarioReplayReady(true);
+      return;
+    }
+    setScenario(restored.value);
+    setScenarioReplayReady(true);
+  }, [routeState.scenario, routeState.dataRelease, routeState.dataHash, scenarioBaseSeats, scenarioBaselineSet, activeDataReleaseId, activeDataReleaseHash]);
   const scenarioGeography = scenario.geography || 'GB';
   const scenarioBaseline = scenarioBaselineSet.byGeography[scenarioGeography] || scenarioBaselineSet.byGeography.GB;
   const pollsFile = useDataFile(['polling', 'backtest', 'lab', 'compare'].includes(tab) ? 'polls.json' : null);
@@ -363,6 +398,8 @@ function ElectionApp() {
   const scenarioShares = scenario.requestedShares || scenarioBaseline.shares;
   const scenarioComplete = isCompleteShareVector(scenarioShares, Object.keys(scenarioBaseline.shares));
   const scenarioProjection = useMemo(() => {
+    if (!scenarioReplayReady) return { seats: [], error: 'Waiting for the pinned scenario inputs to load.' };
+    if (scenarioReplayError) return { seats: [], error: scenarioReplayError };
     try {
       return {
         seats: simulatePartyShareScenario(scenarioBaseSeats || [], {
@@ -379,7 +416,7 @@ function ElectionApp() {
     } catch (error) {
       return { seats: [], error: error.message || 'The selected allocation method could not fit these inputs.' };
     }
-  }, [scenarioBaseSeats, scenarioShares, scenarioBaseline, scenarioGeography, scenario.regionalShares, scenario.seatOverrides, scenario.method, scenarioBaselineSet.regional]);
+  }, [scenarioReplayReady, scenarioReplayError, scenarioBaseSeats, scenarioShares, scenarioBaseline, scenarioGeography, scenario.regionalShares, scenario.seatOverrides, scenario.method, scenarioBaselineSet.regional]);
   const scenarioSeats = scenarioProjection.seats;
   const scenarioError = scenarioProjection.error;
   const projectionAvailable = projection && !scenarioError;
@@ -535,6 +572,23 @@ function ElectionApp() {
   }, [pinnedDataReleaseId, activeDataReleaseId, pinnedDataReleaseHash, activeDataReleaseHash]);
 
   useEffect(() => {
+    const includeScenario = tab === 'scenario' || projection;
+    if (includeScenario && (!scenarioReplayReady || scenarioReplayError)) {
+      setScenarioShareError(scenarioReplayError || 'The pinned scenario is still loading; try sharing again when it is ready.');
+      return;
+    }
+    const compactScenario = includeScenario ? compactScenarioForShare(scenario, {
+      baselineByGeography: scenarioBaselineSet.byGeography,
+      regionBaselines: scenarioBaselineSet.regional,
+      releaseId: effectiveDataReleaseId,
+      releaseHash: effectiveDataReleaseHash,
+      seatIds: (scenarioBaseSeats || []).map((seat) => seat.id),
+    }) : { ok: true, value: null };
+    if (!compactScenario.ok) {
+      setScenarioShareError(compactScenario.reason || 'This scenario cannot be represented in a replay link.');
+      return;
+    }
+    setScenarioShareError('');
     const shareState = {
       election: shareElectionId, mode, party: partyFilter, seat: selectedId,
       region: regionFilter,
@@ -543,7 +597,7 @@ function ElectionApp() {
       compareCompatible: compatibleComparisonsOnly,
       swingParty: tab === 'scenario' || projection ? scenario.party : null,
       swing: tab === 'scenario' || projection ? scenario.swing : null,
-      scenario: tab === 'scenario' || projection ? scenario : null,
+      scenario: includeScenario ? compactScenario.value : null,
       lab: tab === 'lab' ? labState : null,
       dataReleaseId: effectiveDataReleaseId,
       dataReleaseHash: effectiveDataReleaseHash,
@@ -551,7 +605,7 @@ function ElectionApp() {
       projection: projectionAvailable, comparisonFilters: tab === 'compare' ? comparisonFilters : null,
     };
     writeShareState(privateLabState ? redactPrivateScenarioFromShare(shareState, true) : shareState);
-  }, [shareElectionId, requestedElectionId, mode, partyFilter, regionFilter, selectedId, tab, compareId, query, scenario, projectionAvailable, comparisonFilters, compatibleComparisonsOnly, compareSelectedIds, labState, privateLabState, effectiveDataReleaseId, effectiveDataReleaseHash, discoveryDate]);
+  }, [shareElectionId, requestedElectionId, mode, partyFilter, regionFilter, selectedId, tab, compareId, query, scenario, projection, projectionAvailable, comparisonFilters, compatibleComparisonsOnly, compareSelectedIds, labState, privateLabState, effectiveDataReleaseId, effectiveDataReleaseHash, discoveryDate, scenarioBaselineSet, scenarioBaseSeats, scenarioReplayReady, scenarioReplayError]);
 
   /**
    * The map's metric lives on the boundary feature properties, while the seat
@@ -676,6 +730,10 @@ function ElectionApp() {
     return data ? { ...item, ...data } : null;
   }).filter(Boolean);
   const handleCopyLink = async () => {
+    if (scenarioShareError) {
+      setShareStatus('Link unavailable: ' + scenarioShareError);
+      return;
+    }
     try {
       await navigator.clipboard.writeText(window.location.href);
       setShareStatus('Link copied');
@@ -685,6 +743,10 @@ function ElectionApp() {
   };
 
   const handleShareLink = async () => {
+    if (scenarioShareError) {
+      setShareStatus('Link unavailable: ' + scenarioShareError);
+      return;
+    }
     if (typeof navigator.share === 'function') {
       try {
         await navigator.share({
@@ -987,7 +1049,7 @@ function ElectionApp() {
             </button>
           ))}
         </nav>}
-        {shareStatus && <span className="share-status" role="status">{shareStatus}</span>}
+        {(scenarioShareError || shareStatus) && <span className="share-status" role="status">{scenarioShareError ? 'Replay link unavailable: ' + scenarioShareError : shareStatus}</span>}
       </header>
 
       <aside className="panel">

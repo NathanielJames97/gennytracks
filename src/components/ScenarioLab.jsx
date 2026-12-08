@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   calculateScenarioSeatCounts, calculateScenarioShares, compareScenarioSeatCounts,
   isCompleteShareVector, NATIONAL_RAKE_SCENARIO_METHOD, PARTY_SCENARIO_METHOD,
@@ -6,6 +6,7 @@ import {
   applyCandidateWithdrawal, applyTurnoutShock, shareVectorTotal, simulatePartyShareScenario,
 } from '../lib/multi-party-scenario';
 import { num, pct, pp } from '../lib/analysis';
+import { ELECTION_NIGHT_SHARE_FORMAT } from '../lib/scenario-share';
 
 const COUNTRY_SCOPES = ['England', 'Scotland', 'Wales'];
 
@@ -151,6 +152,25 @@ export default function ScenarioLab({
   election, seats, baseline, regionBaselines = {}, baselineByGeography = {}, scenario, scenarioSeats, onChange, onApply, applied,
   canApplyMap = true, onSelectSeat, scenarioError = '', dataReleaseId = '', dataReleaseHash = '',
 }) {
+  const savedNight = scenario.electionNight?.format === ELECTION_NIGHT_SHARE_FORMAT ? scenario.electionNight : null;
+  const savedWithdrawal = savedNight?.cards?.withdrawal || {};
+  const savedTurnout = savedNight?.cards?.turnout || {};
+  const nightReplayError = scenario.electionNight && !savedNight
+    ? 'This Election Night replay uses an unsupported input format; open a link made by the current simulator.'
+    : savedNight && (savedNight.releaseId !== dataReleaseId || savedNight.releaseHash !== dataReleaseHash)
+      ? 'This Election Night replay is pinned to another results release. Its original inputs are not available here, so current results have not been substituted.'
+      : savedNight && (savedNight.modelVersion !== 'matched-seat-transfer-v1' || savedNight.scope !== 'GB'
+        || savedNight.hypothetical !== true || Number(savedNight.budgetPool) !== 500
+        || !Number.isSafeInteger(Number(savedNight.budgetVotes)) || Number(savedNight.budgetVotes) < 1 || Number(savedNight.budgetVotes) > 500
+        || !Number.isInteger(Number(savedNight.revealStage)) || Number(savedNight.revealStage) < 0 || Number(savedNight.revealStage) > 2
+        || !Number.isInteger(Number(savedWithdrawal.transferPercent)) || Number(savedWithdrawal.transferPercent) < 0 || Number(savedWithdrawal.transferPercent) > 100
+        || Number(savedWithdrawal.abstentionPercent) !== 100 - Number(savedWithdrawal.transferPercent)
+        || !Number.isInteger(Number(savedTurnout.shareA)) || Number(savedTurnout.shareA) < 0 || Number(savedTurnout.shareA) > 100
+        || Number(savedTurnout.shareB) !== 100 - Number(savedTurnout.shareA)
+        || (savedTurnout.additionalVotes !== '' && (!Number.isSafeInteger(Number(savedTurnout.additionalVotes))
+          || Number(savedTurnout.additionalVotes) < 1 || Number(savedTurnout.additionalVotes) > 5000)))
+        ? 'This Election Night replay uses unsupported model assumptions; current results have not been substituted.'
+      : '';
   const [seatQuery, setSeatQuery] = useState('');
   const [region, setRegion] = useState('');
   const [seatFilter, setSeatFilter] = useState('close');
@@ -167,23 +187,25 @@ export default function ScenarioLab({
   const [inspectSeatId, setInspectSeatId] = useState(scenario.inspectSeatId || '');
   const [sweepFrom, setSweepFrom] = useState(0);
   const [sweepTo, setSweepTo] = useState(10);
-  const [nightTargetParty, setNightTargetParty] = useState('Labour');
-  const [nightCounterParty, setNightCounterParty] = useState('Conservative');
-  const [nightGainSeatId, setNightGainSeatId] = useState('');
-  const [nightOffsetSeatId, setNightOffsetSeatId] = useState('');
-  const [nightBudgetVotes, setNightBudgetVotes] = useState(500);
-  const [nightStage, setNightStage] = useState(0);
-  const [withdrawalEnabled, setWithdrawalEnabled] = useState(false);
-  const [withdrawalSeatId, setWithdrawalSeatId] = useState('');
-  const [withdrawnCandidateId, setWithdrawnCandidateId] = useState('');
-  const [withdrawalRecipient, setWithdrawalRecipient] = useState('');
-  const [withdrawalTransferPercent, setWithdrawalTransferPercent] = useState(40);
-  const [turnoutEnabled, setTurnoutEnabled] = useState(false);
-  const [turnoutSeatId, setTurnoutSeatId] = useState('');
-  const [turnoutPartyA, setTurnoutPartyA] = useState('');
-  const [turnoutPartyB, setTurnoutPartyB] = useState('');
-  const [turnoutVotes, setTurnoutVotes] = useState(500);
-  const [turnoutShareA, setTurnoutShareA] = useState(50);
+  const [nightTargetParty, setNightTargetParty] = useState(savedNight?.targetParty || 'Labour');
+  const [nightCounterParty, setNightCounterParty] = useState(savedNight?.counterParty || 'Conservative');
+  const [nightGainSeatId, setNightGainSeatId] = useState(savedNight?.gainSeatId || '');
+  const [nightOffsetSeatId, setNightOffsetSeatId] = useState(savedNight?.offsetSeatId || '');
+  const [nightBudgetVotes, setNightBudgetVotes] = useState(savedNight?.budgetVotes ?? 500);
+  const [nightStage, setNightStage] = useState(Math.min(2, Math.max(0, Number(savedNight?.revealStage) || 0)));
+  const [withdrawalEnabled, setWithdrawalEnabled] = useState(Boolean(savedWithdrawal.enabled));
+  const [withdrawalSeatId, setWithdrawalSeatId] = useState(savedWithdrawal.seatId || '');
+  const [withdrawnCandidateId, setWithdrawnCandidateId] = useState(savedWithdrawal.candidateId || '');
+  const [withdrawalRecipient, setWithdrawalRecipient] = useState(savedWithdrawal.recipientParty || '');
+  const [withdrawalTransferPercent, setWithdrawalTransferPercent] = useState(savedWithdrawal.transferPercent ?? 40);
+  const [turnoutEnabled, setTurnoutEnabled] = useState(Boolean(savedTurnout.enabled));
+  const [turnoutSeatId, setTurnoutSeatId] = useState(savedTurnout.seatId || '');
+  const [turnoutPartyA, setTurnoutPartyA] = useState(savedTurnout.partyA || '');
+  const [turnoutPartyB, setTurnoutPartyB] = useState(savedTurnout.partyB || '');
+  const [turnoutVotes, setTurnoutVotes] = useState(savedTurnout.additionalVotes ?? 500);
+  const [turnoutShareA, setTurnoutShareA] = useState(savedTurnout.shareA ?? 50);
+  const [nightTouched, setNightTouched] = useState(Boolean(scenario.electionNight));
+  const [nightEdited, setNightEdited] = useState(false);
   const [runSaveStatus, setRunSaveStatus] = useState('');
   const [runLoadMessage, setRunLoadMessage] = useState('');
   const [savedScenario, saveScenario] = useStoredScenario();
@@ -407,7 +429,67 @@ export default function ScenarioLab({
   const activeTurnoutPartyA = turnoutParties.includes(turnoutPartyA) ? turnoutPartyA : turnoutSeat?.simulatedCandidates?.[0]?.party || '';
   const activeTurnoutPartyB = turnoutParties.includes(turnoutPartyB) && turnoutPartyB !== activeTurnoutPartyA
     ? turnoutPartyB : (turnoutSeat?.simulatedCandidates?.find((row) => row.party !== activeTurnoutPartyA)?.party || '');
+  const nightShareState = useMemo(() => ({
+    format: ELECTION_NIGHT_SHARE_FORMAT,
+    modelVersion: 'matched-seat-transfer-v1',
+    releaseId: dataReleaseId,
+    releaseHash: dataReleaseHash,
+    scope: 'GB',
+    hypothetical: true,
+    targetParty: nightTargetParty,
+    counterParty: nightCounterParty,
+    gainSeatId: nightGainSeat?.id || nightGainSeatId,
+    offsetSeatId: nightOffsetSeat?.id || nightOffsetSeatId,
+    budgetVotes: Number(nightBudgetVotes),
+    budgetPool: nightBudgetPool,
+    revealStage: nightStage,
+    cards: {
+      withdrawal: {
+        enabled: withdrawalEnabled,
+        seatId: withdrawalSeat?.id || withdrawalSeatId,
+        candidateId: activeWithdrawnCandidate?.id || withdrawnCandidateId,
+        recipientParty: activeWithdrawalRecipient || withdrawalRecipient,
+        transferPercent: Number(withdrawalTransferPercent),
+        abstentionPercent: 100 - Number(withdrawalTransferPercent),
+      },
+      turnout: {
+        enabled: turnoutEnabled,
+        seatId: turnoutSeat?.id || turnoutSeatId,
+        additionalVotes: typeof turnoutVotes === 'string' ? turnoutVotes : Number(turnoutVotes),
+        partyA: activeTurnoutPartyA || turnoutPartyA,
+        partyB: activeTurnoutPartyB || turnoutPartyB,
+        shareA: Number(turnoutShareA),
+        shareB: 100 - Number(turnoutShareA),
+      },
+    },
+  }), [dataReleaseId, dataReleaseHash, nightTargetParty, nightCounterParty, nightGainSeat, nightGainSeatId, nightOffsetSeat, nightOffsetSeatId, nightBudgetVotes, nightBudgetPool, nightStage, withdrawalEnabled, withdrawalSeat, withdrawalSeatId, activeWithdrawnCandidate, withdrawnCandidateId, activeWithdrawalRecipient, withdrawalRecipient, withdrawalTransferPercent, turnoutEnabled, turnoutSeat, turnoutSeatId, activeTurnoutPartyA, turnoutPartyA, activeTurnoutPartyB, turnoutPartyB, turnoutVotes, turnoutShareA]);
+  const nightReplayInputError = nightReplayError || (savedNight && !nightEdited && (
+    !nightIncomingOptions.some((seat) => seat.id === savedNight.gainSeatId)
+    || !nightOffsetOptions.some((seat) => seat.id === savedNight.offsetSeatId)
+    || (savedWithdrawal.enabled && (!nightCardSeatOptions.some((seat) => seat.id === savedWithdrawal.seatId)
+      || !withdrawalCandidates.some((row) => row.id === savedWithdrawal.candidateId)
+      || !withdrawalRecipientOptions.includes(savedWithdrawal.recipientParty)))
+    || (savedTurnout.enabled && (!nightCardSeatOptions.some((seat) => seat.id === savedTurnout.seatId)
+      || !turnoutParties.includes(savedTurnout.partyA) || !turnoutParties.includes(savedTurnout.partyB)
+      || savedTurnout.partyA === savedTurnout.partyB))
+  ) ? 'A saved Election Night choice is no longer eligible in its pinned results. The linked calls were not replaced with a different seat or candidate.' : '');
+  const nightInputFingerprint = JSON.stringify([nightTargetParty, nightCounterParty, nightGainSeat?.id, nightOffsetSeat?.id, nightBudgetVotes]);
+  const previousNightInputFingerprint = useRef(nightInputFingerprint);
+  useEffect(() => {
+    if (previousNightInputFingerprint.current === nightInputFingerprint) return;
+    previousNightInputFingerprint.current = nightInputFingerprint;
+    setNightStage(0);
+  }, [nightInputFingerprint]);
+  useEffect(() => {
+    if (!nightTouched || nightReplayError || nightReplayInputError
+      || previousNightInputFingerprint.current !== nightInputFingerprint
+      || !dataReleaseId || !dataReleaseHash) return;
+    if (JSON.stringify(scenario.electionNight || null) !== JSON.stringify(nightShareState)) {
+      onChange({ ...scenario, electionNight: nightShareState });
+    }
+  }, [nightTouched, nightReplayError, nightReplayInputError, nightInputFingerprint, dataReleaseId, dataReleaseHash, scenario, nightShareState, onChange]);
   const nightResult = useMemo(() => {
+    if (nightReplayInputError) return { error: nightReplayInputError };
     if (!nightGainSeat || !nightOffsetSeat) return { error: 'No eligible seat pair for this party combination. Choose another party pair or use the national scenario controls.' };
     if (nightGainSeat.id === nightOffsetSeat.id) return { error: 'Choose two different seats for the equal-and-opposite transfer.' };
     const amount = Number(nightBudgetVotes);
@@ -448,8 +530,9 @@ export default function ScenarioLab({
         error: '',
       };
     } catch (error) { return { error: error.message || 'The matched transfer could not be applied.' }; }
-  }, [nightGainSeat, nightOffsetSeat, nightBudgetVotes, nightCounterParty, nightTargetParty, electionNightBaseSeats, electionNightBaseline]);
+  }, [nightReplayInputError, nightGainSeat, nightOffsetSeat, nightBudgetVotes, nightCounterParty, nightTargetParty, electionNightBaseSeats, electionNightBaseline]);
   const withdrawalResult = useMemo(() => {
+    if (nightReplayInputError) return { error: nightReplayInputError };
     if (!withdrawalEnabled) return null;
     if (!withdrawalSeat || !activeWithdrawnCandidate?.id || !activeWithdrawalRecipient) return { error: 'Choose a constituency, a withdrawing candidate and an eligible recipient.' };
     try {
@@ -462,8 +545,9 @@ export default function ScenarioLab({
       const projection = electionNightBaseSeats.map((seat) => seat.id === changedSeat.id ? changedSeat : seat);
       return { seat: changedSeat, before: electionNightSummary(electionNightBaseSeats), after: electionNightSummary(projection), error: '' };
     } catch (error) { return { error: error.message || 'The withdrawal scenario could not be applied.' }; }
-  }, [withdrawalEnabled, withdrawalSeat, activeWithdrawnCandidate, activeWithdrawalRecipient, withdrawalTransferPercent, electionNightBaseSeats]);
+  }, [nightReplayInputError, withdrawalEnabled, withdrawalSeat, activeWithdrawnCandidate, activeWithdrawalRecipient, withdrawalTransferPercent, electionNightBaseSeats]);
   const turnoutResult = useMemo(() => {
+    if (nightReplayInputError) return { error: nightReplayInputError };
     if (!turnoutEnabled) return null;
     if (!turnoutSeat || !activeTurnoutPartyA || !activeTurnoutPartyB || activeTurnoutPartyA === activeTurnoutPartyB) {
       return { error: 'Choose a constituency and two different eligible parties for the added votes.' };
@@ -480,8 +564,7 @@ export default function ScenarioLab({
       const projection = electionNightBaseSeats.map((seat) => seat.id === changedSeat.id ? changedSeat : seat);
       return { seat: changedSeat, before: electionNightSummary(electionNightBaseSeats), after: electionNightSummary(projection), error: '' };
     } catch (error) { return { error: error.message || 'The turnout scenario could not be applied.' }; }
-  }, [turnoutEnabled, turnoutSeat, activeTurnoutPartyA, activeTurnoutPartyB, turnoutShareA, turnoutVotes, electionNightBaseSeats]);
-  useEffect(() => setNightStage(0), [nightTargetParty, nightCounterParty, nightGainSeatId, nightOffsetSeatId, nightBudgetVotes]);
+  }, [nightReplayInputError, turnoutEnabled, turnoutSeat, activeTurnoutPartyA, activeTurnoutPartyB, turnoutShareA, turnoutVotes, electionNightBaseSeats]);
   const inspectSeat = runComparisonSeats.find((seat) => seat.id === inspectSeatId) || runComparisonSeats[0] || null;
   const inspectBaseline = inspectSeat ? baselineById.get(inspectSeat.id) : null;
   const inspectA = inspectSeat ? runA?.byId?.get(inspectSeat.id) : null;
@@ -715,10 +798,10 @@ export default function ScenarioLab({
       </details>}
       <h3 className="sub">Seat sensitivity · transfer support</h3>
       <p className="note">Move points from one party to another while holding each input vector at 100%. The same transfer is applied to active country overrides, capped by the source party’s share in each vector. This is a sensitivity control, not a probability range.</p>
-      <details className="election-night-lab">
+      <details className="election-night-lab" onChangeCapture={() => { setNightTouched(true); setNightEdited(true); }}>
         <summary>Election Night Lab: win a seat without gaining votes nationally</summary>
         <p className="note"><strong>Hypothetical historical sandbox.</strong> Uses the declared 2024 Great Britain results, held valid-vote totals and the release shown above. Northern Ireland is excluded. Pair one transfer into a close seat with the same number of votes transferred back in another eligible seat. A 500-vote pool caps this exercise; no polling or calibrated probability is used.</p>
-        <p className="note">Election Night party choices, seat calls, reveal stage and optional what-if cards are not included in analytical share links. Named analytical runs below are saved with release pins and can be replayed from a copied link.</p>
+        <p className="note">Scenario inputs, selected seat IDs, enabled what-if cards and reveal stage are pinned in replay links; the outputs are recalculated when a link opens. Named analytical runs below use the same release pin. Share links are public URLs, so keep private investigations in the private library.</p>
         <div className="election-night-controls">
           <label>Party to gain a seat<select value={nightTargetParty} onChange={(event) => setNightTargetParty(event.target.value)}>{nightParties.map((party) => <option key={party}>{party}</option>)}</select></label>
           <label>Offset from this party<select value={nightCounterParty} onChange={(event) => setNightCounterParty(event.target.value)}>{nightParties.filter((party) => party !== nightTargetParty).map((party) => <option key={party}>{party}</option>)}</select></label>
@@ -730,11 +813,11 @@ export default function ScenarioLab({
         </label>
         <p className="note">Eligible receiving seats: {num(nightIncomingOptions.length)} where {nightCounterParty} leads {nightTargetParty} by fewer than {num(nightBudgetPool * 2)} votes and both candidates stood. Eligible offset seats: {num(nightOffsetOptions.length)} where {nightTargetParty} leads by more than {num(nightBudgetPool * 2)} votes. Seat pairs must differ.</p>
         {nightResult.error && <p className="scenario-model-error" role="status">{nightResult.error}</p>}
-        {nightStage === 0 && !nightResult.error && <button type="button" className="primary-action" onClick={() => setNightStage(1)}>Reveal first seat call</button>}
+        {nightStage === 0 && !nightResult.error && <button type="button" className="primary-action" onClick={() => { setNightTouched(true); setNightEdited(true); setNightStage(1); }}>Reveal first seat call</button>}
         {nightStage >= 1 && nightResult.seats && <div className="election-night-call" aria-live="polite">
           <h4>First call: {nightGainSeat.name}</h4>
           <p>Matched transfer: {nightCounterParty} to {nightTargetParty}. Winner: {nightResult.byId.get(nightGainSeat.id)?.projectedParty}; {nightResult.byId.get(nightGainSeat.id)?.scenarioWinnerChanged ? 'seat flips' : 'no flip'}; projected margin {num(seatMarginVotes(nightResult.byId.get(nightGainSeat.id)))} modelled votes.</p>
-          {nightStage === 1 && <><p className="note">The paired national total remains hidden until the equal-and-opposite seat call is revealed.</p><button type="button" className="primary-action" onClick={() => setNightStage(2)}>Reveal offsetting seat</button></>}
+          {nightStage === 1 && <><p className="note">The paired national total remains hidden until the equal-and-opposite seat call is revealed.</p><button type="button" className="primary-action" onClick={() => { setNightTouched(true); setNightEdited(true); setNightStage(2); }}>Reveal offsetting seat</button></>}
         </div>}
         {nightStage >= 2 && nightResult.seats && <div className="election-night-results" aria-live="polite">
           <div className="election-night-call"><h4>Offsetting call: {nightOffsetSeat.name}</h4><p>Matched transfer: {nightTargetParty} to {nightCounterParty}. Winner: {nightResult.byId.get(nightOffsetSeat.id)?.projectedParty}; {nightResult.byId.get(nightOffsetSeat.id)?.scenarioWinnerChanged ? 'seat flips' : 'no flip'}; projected margin {num(seatMarginVotes(nightResult.byId.get(nightOffsetSeat.id)))} modelled votes.</p></div>
@@ -749,7 +832,7 @@ export default function ScenarioLab({
             return <tr key={party}><th scope="row">{party}</th><td className="num">{num(beforeVotes)}</td><td className="num">{num(afterVotes)}</td><td className="num">{seatsChange > 0 ? '+' : ''}{num(seatsChange)}</td></tr>;
           })}</tbody></table></div>
           <p className="note">National vote totals are calculated from the unrounded modelled vote shares and displayed to the nearest vote. This historical sandbox does not alter the analytical scenario currently shown on the map.</p>
-          <button type="button" className="secondary-action" onClick={() => setNightStage(0)}>Reset staged reveal</button>
+          <button type="button" className="secondary-action" onClick={() => { setNightTouched(true); setNightEdited(true); setNightStage(0); }}>Reset staged reveal</button>
         </div>}
         <fieldset className="election-night-card">
           <legend>Candidate withdrawal — separate what-if</legend>
