@@ -439,7 +439,7 @@ function recalculateScenarioSeat(seat, candidateVotes, validVotes, adjustment) {
 
 /** Model a declared candidate withdrawal with the remaining valid-vote pool assigned explicitly to a recipient or abstention. */
 export function applyCandidateWithdrawal(seat, {
-  withdrawnParty,
+  withdrawnCandidateId,
   recipientParty,
   transferPercent,
   abstentionPercent,
@@ -449,21 +449,22 @@ export function applyCandidateWithdrawal(seat, {
   const transfer = Number(transferPercent);
   const abstention = Number(abstentionPercent);
   if (!candidates.length || !(validVotes > 0)) throw new Error('Candidate withdrawal needs a seat with declared valid votes and candidates.');
-  if (!withdrawnParty || !recipientParty || withdrawnParty === recipientParty) throw new Error('Choose different withdrawing and recipient parties.');
+  const withdrawnCandidate = candidates.find((row) => row.id === withdrawnCandidateId);
+  const withdrawnParty = withdrawnCandidate?.party;
+  if (!withdrawnCandidate || !recipientParty || withdrawnParty === recipientParty) throw new Error('Choose a declared candidate and a different recipient party.');
   if (!Number.isFinite(transfer) || transfer < 0 || transfer > 100
     || !Number.isFinite(abstention) || abstention < 0 || abstention > 100
     || Math.abs(transfer + abstention - 100) > 1e-6) {
     throw new Error('Transfer and abstention shares must each be 0–100% and total exactly 100%.');
   }
-  const withdrawnRows = candidates.filter((row) => row.party === withdrawnParty);
   const recipientRows = candidates.filter((row) => row.party === recipientParty);
-  if (!withdrawnRows.length || !recipientRows.length) throw new Error('Both parties need declared candidates in this constituency.');
-  const withdrawnVotes = Math.round(withdrawnRows.reduce((sum, row) => sum + Number(row.share || 0) * validVotes, 0));
+  if (!recipientRows.length) throw new Error('The recipient party needs a declared candidate in this constituency.');
+  const withdrawnVotes = Math.round(Number(withdrawnCandidate.share || 0) * validVotes);
   const transferredVotes = Math.round(withdrawnVotes * transfer / 100);
   const abstainedVotes = withdrawnVotes - transferredVotes;
   const recipientShare = recipientRows.reduce((sum, row) => sum + Number(row.share || 0), 0);
   const nextValidVotes = validVotes - abstainedVotes;
-  const remaining = candidates.filter((row) => row.party !== withdrawnParty).map((row) => {
+  const remaining = candidates.filter((row) => row.id !== withdrawnCandidateId).map((row) => {
     const originalVotes = Number(row.share || 0) * validVotes;
     let added = 0;
     if (row.party === recipientParty) {
@@ -474,7 +475,7 @@ export function applyCandidateWithdrawal(seat, {
     return { ...row, votesAfter: originalVotes + added };
   });
   return recalculateScenarioSeat(seat, remaining, nextValidVotes, {
-    type: 'candidate-withdrawal', withdrawnParty, recipientParty,
+    type: 'candidate-withdrawal', withdrawnCandidateId, withdrawnCandidateName: withdrawnCandidate.name, withdrawnParty, recipientParty,
     transferPercent: transfer, abstentionPercent: abstention,
     withdrawnVotes, transferredVotes, abstainedVotes,
     validVotesBefore: validVotes, validVotesAfter: nextValidVotes,

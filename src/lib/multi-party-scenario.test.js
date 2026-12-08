@@ -285,8 +285,9 @@ describe('multi-party scenario calculations', () => {
     };
     const baseline = calculateBaselineShares([seat], { geography: 'GB' });
     const simulated = simulatePartyShareScenario([seat], { baselineShares: baseline, requestedShares: baseline.shares })[0];
+    const withdrawnCandidateId = simulated.simulatedCandidates.find((row) => row.party === 'Labour').id;
     const result = applyCandidateWithdrawal(simulated, {
-      withdrawnParty: 'Labour', recipientParty: 'Conservative', transferPercent: 50, abstentionPercent: 50,
+      withdrawnCandidateId, recipientParty: 'Conservative', transferPercent: 50, abstentionPercent: 50,
     });
     expect(result.simulatedCandidates.map((row) => row.party)).not.toContain('Labour');
     expect(result.validVotes).toBeCloseTo(725);
@@ -295,21 +296,41 @@ describe('multi-party scenario calculations', () => {
     expect(result.simulatedCandidates.reduce((sum, row) => sum + row.share * result.validVotes, 0)).toBeCloseTo(result.validVotes);
     expect(result.projectedParty).toBe('Conservative');
     const allTransfer = applyCandidateWithdrawal(simulated, {
-      withdrawnParty: 'Labour', recipientParty: 'Conservative', transferPercent: 100, abstentionPercent: 0,
+      withdrawnCandidateId, recipientParty: 'Conservative', transferPercent: 100, abstentionPercent: 0,
     });
     const allAbstain = applyCandidateWithdrawal(simulated, {
-      withdrawnParty: 'Labour', recipientParty: 'Conservative', transferPercent: 0, abstentionPercent: 100,
+      withdrawnCandidateId, recipientParty: 'Conservative', transferPercent: 0, abstentionPercent: 100,
     });
     expect(allTransfer.validVotes).toBe(1000);
     expect(allTransfer.scenarioAdjustment.abstainedVotes).toBe(0);
     expect(allAbstain.validVotes).toBe(450);
     expect(allAbstain.scenarioAdjustment.transferredVotes).toBe(0);
     expect(() => applyCandidateWithdrawal(simulated, {
-      withdrawnParty: 'Labour', recipientParty: 'Conservative', transferPercent: 40, abstentionPercent: 40,
+      withdrawnCandidateId, recipientParty: 'Conservative', transferPercent: 40, abstentionPercent: 40,
     })).toThrow(/total exactly 100%/);
     expect(() => applyCandidateWithdrawal(simulated, {
-      withdrawnParty: 'Labour', recipientParty: 'Reform UK', transferPercent: 50, abstentionPercent: 50,
-    })).toThrow(/declared candidates/);
+      withdrawnCandidateId, recipientParty: 'Reform UK', transferPercent: 50, abstentionPercent: 50,
+    })).toThrow(/recipient party needs a declared candidate/);
+  });
+
+  test('candidate withdrawal removes one named candidate without collapsing same-party candidates', () => {
+    const seat = {
+      id: 'independents', name: 'Multiple independent candidates', country: 'England', partyGroup: 'Independent', validVotes: 100,
+      candidates: [
+        { name: 'Independent A', party: 'Independent', votes: 30 },
+        { name: 'Independent B', party: 'Independent', votes: 20 },
+        { name: 'Lab candidate', party: 'Labour', votes: 50 },
+      ],
+    };
+    const baseline = calculateBaselineShares([seat], { geography: 'GB' });
+    const simulated = simulatePartyShareScenario([seat], { baselineShares: baseline, requestedShares: baseline.shares })[0];
+    const candidate = simulated.simulatedCandidates.find((row) => row.name === 'Independent A');
+    const result = applyCandidateWithdrawal(simulated, {
+      withdrawnCandidateId: candidate.id, recipientParty: 'Labour', transferPercent: 100, abstentionPercent: 0,
+    });
+    expect(result.simulatedCandidates.some((row) => row.name === 'Independent A')).toBe(false);
+    expect(result.simulatedCandidates.some((row) => row.name === 'Independent B')).toBe(true);
+    expect(result.validVotes).toBe(100);
   });
 
   test('turnout shock adds only eligible votes with an explicit composition and conserves the new valid total', () => {

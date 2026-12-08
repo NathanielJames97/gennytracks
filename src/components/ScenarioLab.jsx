@@ -140,7 +140,7 @@ export default function ScenarioLab({
   const [nightStage, setNightStage] = useState(0);
   const [withdrawalEnabled, setWithdrawalEnabled] = useState(false);
   const [withdrawalSeatId, setWithdrawalSeatId] = useState('');
-  const [withdrawnParty, setWithdrawnParty] = useState('');
+  const [withdrawnCandidateId, setWithdrawnCandidateId] = useState('');
   const [withdrawalRecipient, setWithdrawalRecipient] = useState('');
   const [withdrawalTransferPercent, setWithdrawalTransferPercent] = useState(40);
   const [turnoutEnabled, setTurnoutEnabled] = useState(false);
@@ -359,11 +359,11 @@ export default function ScenarioLab({
     new Set((seat.simulatedCandidates || []).map((row) => row.party)).size >= 2
   )).sort((a, b) => a.name.localeCompare(b.name, 'en-GB'));
   const withdrawalSeat = nightCardSeatOptions.find((seat) => seat.id === withdrawalSeatId) || nightCardSeatOptions[0] || null;
-  const withdrawalParties = [...new Set((withdrawalSeat?.simulatedCandidates || []).map((row) => row.party))];
   const withdrawalCandidates = withdrawalSeat?.simulatedCandidates || [];
-  const fallbackWithdrawnParty = withdrawalCandidates[withdrawalCandidates.length - 1]?.party || '';
-  const activeWithdrawnParty = withdrawalParties.includes(withdrawnParty) ? withdrawnParty : fallbackWithdrawnParty;
-  const withdrawalRecipientOptions = withdrawalParties.filter((party) => party !== activeWithdrawnParty);
+  const activeWithdrawnCandidate = withdrawalCandidates.find((row) => row.id === withdrawnCandidateId)
+    || withdrawalCandidates[withdrawalCandidates.length - 1] || null;
+  const activeWithdrawnParty = activeWithdrawnCandidate?.party || '';
+  const withdrawalRecipientOptions = [...new Set(withdrawalCandidates.map((row) => row.party))].filter((party) => party !== activeWithdrawnParty);
   const activeWithdrawalRecipient = withdrawalRecipientOptions.includes(withdrawalRecipient)
     ? withdrawalRecipient : (withdrawalSeat?.simulatedCandidates?.find((row) => row.party !== activeWithdrawnParty)?.party || '');
   const turnoutSeat = nightCardSeatOptions.find((seat) => seat.id === turnoutSeatId) || nightCardSeatOptions[0] || null;
@@ -415,10 +415,10 @@ export default function ScenarioLab({
   }, [nightGainSeat, nightOffsetSeat, nightBudgetVotes, nightCounterParty, nightTargetParty, electionNightBaseSeats, electionNightBaseline]);
   const withdrawalResult = useMemo(() => {
     if (!withdrawalEnabled) return null;
-    if (!withdrawalSeat || !activeWithdrawnParty || !activeWithdrawalRecipient) return { error: 'Choose a constituency, a withdrawing party and an eligible recipient.' };
+    if (!withdrawalSeat || !activeWithdrawnCandidate?.id || !activeWithdrawalRecipient) return { error: 'Choose a constituency, a withdrawing candidate and an eligible recipient.' };
     try {
       const changedSeat = applyCandidateWithdrawal(withdrawalSeat, {
-        withdrawnParty: activeWithdrawnParty,
+        withdrawnCandidateId: activeWithdrawnCandidate.id,
         recipientParty: activeWithdrawalRecipient,
         transferPercent: withdrawalTransferPercent,
         abstentionPercent: 100 - withdrawalTransferPercent,
@@ -426,7 +426,7 @@ export default function ScenarioLab({
       const projection = electionNightBaseSeats.map((seat) => seat.id === changedSeat.id ? changedSeat : seat);
       return { seat: changedSeat, before: electionNightSummary(electionNightBaseSeats), after: electionNightSummary(projection), error: '' };
     } catch (error) { return { error: error.message || 'The withdrawal scenario could not be applied.' }; }
-  }, [withdrawalEnabled, withdrawalSeat, activeWithdrawnParty, activeWithdrawalRecipient, withdrawalTransferPercent, electionNightBaseSeats]);
+  }, [withdrawalEnabled, withdrawalSeat, activeWithdrawnCandidate, activeWithdrawalRecipient, withdrawalTransferPercent, electionNightBaseSeats]);
   const turnoutResult = useMemo(() => {
     if (!turnoutEnabled) return null;
     if (!turnoutSeat || !activeTurnoutPartyA || !activeTurnoutPartyB || activeTurnoutPartyA === activeTurnoutPartyB) {
@@ -719,7 +719,7 @@ export default function ScenarioLab({
           {withdrawalEnabled && <>
             <div className="election-night-controls">
               <label>Constituency<select value={withdrawalSeat?.id || ''} onChange={(event) => setWithdrawalSeatId(event.target.value)}>{nightCardSeatOptions.map((seat) => <option key={seat.id} value={seat.id}>{seat.name} — {seat.region || seat.country}</option>)}</select></label>
-              <label>Withdrawing party<select value={activeWithdrawnParty} onChange={(event) => setWithdrawnParty(event.target.value)}>{withdrawalParties.map((party) => <option key={party}>{party}</option>)}</select></label>
+              <label>Withdrawing candidate<select value={activeWithdrawnCandidate?.id || ''} onChange={(event) => setWithdrawnCandidateId(event.target.value)}>{withdrawalCandidates.map((row) => <option key={row.id} value={row.id}>{row.name || row.party} — {row.party}</option>)}</select></label>
               <label>Recipient party<select value={activeWithdrawalRecipient} onChange={(event) => setWithdrawalRecipient(event.target.value)}>{withdrawalRecipientOptions.map((party) => <option key={party}>{party}</option>)}</select></label>
               <label>Votes received by {activeWithdrawalRecipient}<span className="election-night-slider-value">{num(withdrawalTransferPercent)}%</span><input type="range" min="0" max="100" step="1" value={withdrawalTransferPercent} onChange={(event) => setWithdrawalTransferPercent(Number(event.target.value))} /></label>
             </div>
