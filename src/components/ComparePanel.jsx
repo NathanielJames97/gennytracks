@@ -82,7 +82,7 @@ export default function ComparePanel({ election, seats, comparison, comparisonSe
     <section className="compare-panel">
       <p className="comparison-eyebrow">Election comparison</p>
       <h2>{election.label} <span className="muted">versus</span> {comparison.label}</h2>
-      <p className="note">All changes show {election.label} minus {comparison.label}. Select an area to update totals and both maps.</p>
+      <p className="note">All changes show {election.label} minus {comparison.label}. Select an area to update totals and both maps; open a seat name for its sourced, same-boundary 2019-notional to 2024 dossier.</p>
       <label className="comparison-control">Area
         <select aria-label="Area" value={filters.area} onChange={(event) => update({ area: event.target.value })}>
           <option value="">United Kingdom</option>

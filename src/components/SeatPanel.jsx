@@ -1,13 +1,15 @@
 /* eslint-disable no-unused-vars */
 import React, { useMemo, useState } from 'react';
 import CensusPanel from './CensusPanel';
+import ConstituencyDossier from './ConstituencyDossier';
 import { num, pct, pp, pctAdaptive } from '../lib/analysis';
 
 /**
  * Detail panel for one seat: the winner, the full result table, and any
  * contextual note carried over from the Wikipedia source.
  */
-export default function SeatPanel({ seat, election, onClose, onOpenDiscovery = () => {}, scenarioSeat = null, simple = false }) {
+export default function SeatPanel({ seat, election, onClose, onOpenDiscovery = () => {}, scenarioSeat = null, simple = false,
+  dossierReplay = null, onOpenCurrentSeat = () => {}, onOpenCompareDossier = () => {} }) {
   const [showAll, setShowAll] = useState(false);
 
   const candidates = useMemo(() => seat?.candidates ?? [], [seat]);
@@ -105,6 +107,7 @@ export default function SeatPanel({ seat, election, onClose, onOpenDiscovery = (
         </p>
       )}
 
+      <ConstituencyDossier seat={seat} replay={dossierReplay} onOpenCurrentSeat={onOpenCurrentSeat} onOpenCompare={onOpenCompareDossier} />
       <CensusPanel seat={seat} />
     </>
   );

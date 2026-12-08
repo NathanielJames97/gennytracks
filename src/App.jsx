@@ -246,6 +246,14 @@ export default function App() {
     tab === 'discovery' ? '2019-notional-2024' : compareId,
   );
   const replayData = researchReplay.status === 'ready' ? researchReplay.data : null;
+  const dossierReplayRequest = useResearchReplay(
+    tab === 'seat' && Boolean(replayReleaseId), replayReleaseId, replayReleaseHash,
+    '2024', '2019-notional-2024',
+  );
+  const dossierReplay = tab === 'seat' && !replayReleaseId
+    ? { status: activeReleasePointer.status === 'loading' ? 'loading' : 'archive-unavailable',
+      message: 'No verified research release is currently available for this seat dossier.' }
+    : dossierReplayRequest;
   const effectiveDataReleaseId = replayData?.release.releaseId || pinnedDataReleaseId || activeDataReleaseId;
   const effectiveDataReleaseHash = replayData?.release.contentHash || replayReleaseHash;
   const replayDataset = replayData ? {
@@ -1091,7 +1099,7 @@ export default function App() {
             simpleMode ? <SimpleFeaturePanel title="Compare measures" description="Explore how election outcomes relate to census measures across constituencies.">{correlatePanel}</SimpleFeaturePanel> : correlatePanel
           )}
           {tab === 'seat' && (
-            <SeatPanel seat={selected} election={election} simple={simpleMode} onOpenDiscovery={openDiscovery} onClose={() => { setSelected(null); setTab('overview'); }} scenarioSeat={projectionAvailable && electionId === '2024' ? scenarioSeatsById.get(selected?.id) : null} />
+            <SeatPanel seat={selected} election={election} simple={simpleMode} onOpenDiscovery={openDiscovery} onClose={() => { setSelected(null); setTab('overview'); }} scenarioSeat={projectionAvailable && electionId === '2024' ? scenarioSeatsById.get(selected?.id) : null} dossierReplay={dossierReplay} onOpenCurrentSeat={openDiscoverySeat} onOpenCompareDossier={() => openDiscoveryCompare([selected?.id].filter(Boolean))} />
           )}
           {tab === 'list' && (
             <SeatList

@@ -142,7 +142,7 @@ export default function DiscoveryPanel({ seats = [], currentResults = null, noti
       <header className="discovery-heading">
         <p className="eyebrow">Public data discovery</p>
         <h2 id="discovery-heading">Explore election evidence</h2>
-        <p>Make a small prediction, reveal the published result, then open the same seats in the map, Compare and Election Lab. These are historical facts and methods exercises, not forecasts.</p>
+        <p>Make a small prediction, reveal the published result, then open the same seats in the map, Compare and Election Lab. Seat pages include a sourced 2019-notional to 2024 dossier where the 2024 boundaries match. These are historical facts and methods exercises, not forecasts.</p>
       </header>
 
       <section className="discovery-card discovery-challenge" aria-labelledby="daily-challenge-heading">
