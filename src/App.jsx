@@ -990,7 +990,7 @@ export default function App() {
         </div>
 
         <div className="header-actions">
-          <label className="election-picker">
+          {tab !== 'lab' && <label className="election-picker">
             <span>Election</span>
             <select value={electionId || requestedElectionId} onChange={(event) => {
               setRequestedElectionId(event.target.value);
@@ -1003,12 +1003,12 @@ export default function App() {
                 <option key={item.id} value={item.id}>{item.label}</option>
               ))}
             </select>
-          </label>
+          </label>}
           {simpleMode ? (
             <>
               <button type="button" className="header-action share-action" onClick={handleShareLink}>Share</button>
-              <details className="simple-actions-menu">
-                <summary aria-label="More actions">More</summary>
+              <details className={`simple-actions-menu${tab === 'lab' ? ' lab-actions-menu' : ''}`}>
+                <summary aria-label={tab === 'lab' ? 'Copy link and export Lab results' : 'More actions'}>{tab === 'lab' ? 'Export' : 'More'}</summary>
                 <div>
                   <button type="button" onClick={handleCopyLink}>Copy link</button>
                   <button type="button" disabled={exportDisabled} onClick={handleExport}>{exportLabel}</button>
@@ -1027,7 +1027,7 @@ export default function App() {
           </div>
         </div>
 
-        {!simpleMode && tab !== 'compare' && <nav className="modes" aria-label="Map shading">
+        {!simpleMode && tab !== 'compare' && tab !== 'lab' && <nav className="modes" aria-label="Map shading">
           {censusModes.map((m) => (
             <button
               key={m.id}

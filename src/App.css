@@ -1509,6 +1509,8 @@ button:disabled { opacity: 0.45; cursor: default; }
   .simple-app .experience-toggle { padding: 2px; }
   .simple-app .experience-toggle button { min-height: 28px; padding: 3px 7px; font-size: 10px; }
   .simple-app .panel { min-height: 0; overflow: hidden; border-top: 0; }
+  .simple-app .lab-actions-menu > summary { display: inline-flex; align-items: center; justify-content: center; width: auto; min-width: 44px; height: 36px; overflow: visible; padding: 6px 9px; font-size: 11px; text-align: center; }
+  .simple-app .lab-actions-menu > summary::before { content: none; }
   .simple-app .panel-body { order: 1; flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 13px 14px 16px; }
   .simple-app .panel-navigation { order: 2; position: relative; z-index: 5; grid-template-columns: minmax(0, 1fr) auto; flex: 0 0 auto; padding: 5px 4px max(5px, env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--line); border-bottom: 0; background: rgb(19 23 34 / 0.98); box-shadow: 0 -5px 18px rgb(0 0 0 / 0.2); }
   .simple-app .simple-tabs { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 2px; padding: 0; background: transparent; }

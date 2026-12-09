@@ -76,8 +76,8 @@ const HAND_EXAMPLE = allocateDhondt([
   { id: 'gamma', label: 'Gamma', votes: 300 },
 ], 5);
 const PHONE_SWING_EXAMPLES = [
-  { region: 'Yorkshire and The Humber', label: 'Yorkshire focus' },
   { region: 'Scotland', label: 'Scotland focus' },
+  { region: 'Yorkshire and The Humber', label: 'Yorkshire focus' },
 ];
 
 const CLASS_STEPS = [
@@ -211,7 +211,7 @@ function normalizedSensitivity(input, scope, model, parties) {
   const candidateFocus = input?.focusRegion;
   const focusRegion = regions.some((region) => region.name === candidateFocus)
     ? candidateFocus
-    : (requestedScope === 'NI' ? 'Northern Ireland' : 'Yorkshire and The Humber');
+    : (requestedScope === 'NI' ? 'Northern Ireland' : 'Scotland');
   const rawSwing = Number(input?.nationalSwingPoints);
   const rawMultiplier = Number(input?.focusMultiplier);
   return {
@@ -327,7 +327,7 @@ export default function ElectionLab({
   const partyOptions = useMemo(() => (model?.parties || []).map((party) => party.party), [model]);
   const sensitivityConfig = useMemo(() => model?.regions
     ? normalizedSensitivity(state.sensitivity, state.sensitivity?.scope, model, partyOptions)
-    : { scope: 'GB', party: 'Labour', nationalSwingPoints: 4, focusRegion: 'Yorkshire and The Humber', focusMultiplier: 2 },
+    : { scope: 'GB', party: 'Labour', nationalSwingPoints: 4, focusRegion: 'Scotland', focusMultiplier: 2 },
   [data, model, partyOptions, state.sensitivity]);
   const sensitivity = useMemo(() => {
     if (!model?.regions || !data?.declared?.results) return null;
@@ -380,6 +380,7 @@ export default function ElectionLab({
   const [localJourneyStep, setLocalJourneyStep] = useState(0);
   const [sort, setSort] = useState({ key: 'flip', direction: 'desc' });
   const [showAllSensitivityRows, setShowAllSensitivityRows] = useState(false);
+  const [workbenchOpen, setWorkbenchOpen] = useState(() => typeof window === 'undefined' || window.innerWidth > 600);
   const sensitivityPin = useMemo(() => sensitivity
     ? pinSensitivityRuns(sensitivity, data.manifest.releaseId, data.manifest.modelVersion)
     : null, [sensitivity, data]);
@@ -503,9 +504,8 @@ export default function ElectionLab({
 
   return (
     <section className="election-lab" aria-labelledby="election-lab-title">
-      <p className="lab-eyebrow">University teaching · newsroom reference</p>
-      <h2 id="election-lab-title">2024 FPTP and a regional list counterfactual</h2>
-      <p className="lab-lede">Explore how the published 2024 vote totals allocate under regional D’Hondt. Votes stay fixed inside each constituency; this is an illustrative counterfactual, not an election result.</p>
+      <h2 id="election-lab-title"><span className="lab-desktop-title">2024 FPTP and a regional list counterfactual</span><span className="lab-mobile-title">Change a swing. See the seats.</span></h2>
+      <p className="lab-lede"><span className="lab-desktop-title">Explore how the published 2024 vote totals allocate under regional D&#8217;Hondt. Votes stay fixed inside each constituency; this is an illustrative counterfactual, not an election result.</span><span className="lab-mobile-title">Hypothetical scenarios from 2024 votes.</span></p>
 
       {!pinIsCurrent && (
         <div className="lab-error" role="alert">
@@ -517,10 +517,12 @@ export default function ElectionLab({
       {pinIsCurrent && <>
         <section className="lab-phone-studio" aria-labelledby="lab-phone-studio-title">
           <div className="lab-phone-studio-heading">
-            <div><p className="lab-eyebrow">Ready-to-run example · scenario, not forecast</p><h3 id="lab-phone-studio-title">Try a swing and see the seats</h3></div>
-            <span className="lab-phone-scope">{sensitivity?.scopeLabel}</span>
+            <h3 id="lab-phone-studio-title">2024 swing</h3>
+            <span className="lab-phone-scope">{sensitivity?.scope === 'NI' ? 'Northern Ireland · 18 seats' : 'Great Britain · 632 seats'}</span>
           </div>
-          <p className="lab-note">Choose an example, then move the national swing. Run A shifts everywhere; Run B concentrates twice that change in one region and balances elsewhere when possible.</p>
+          <p className="lab-note">Adjust the swing; both runs update live.</p>
+          <details className="lab-phone-example-picker">
+            <summary>Current setup: {sensitivityConfig.scope} / {sensitivityConfig.party} {sensitivityConfig.nationalSwingPoints > 0 ? '+' : ''}{sensitivityConfig.nationalSwingPoints.toFixed(1)} pp / {sensitivityConfig.focusRegion} {sensitivityConfig.focusMultiplier}x</summary>
           <div className="lab-phone-examples" role="group" aria-label="Ready-to-run swing examples">
             {PHONE_SWING_EXAMPLES.map((example) => (
               <button
@@ -535,6 +537,7 @@ export default function ElectionLab({
               </button>
             ))}
           </div>
+          </details>
           <div className="lab-phone-swing-control">
             <div className="lab-phone-swing-heading">
               <label htmlFor="lab-phone-swing">Run A national {sensitivityConfig.party} swing</label>
@@ -550,15 +553,12 @@ export default function ElectionLab({
               aria-describedby="lab-phone-swing-help"
               onChange={(event) => applySensitivity({ ...sensitivityConfig, nationalSwingPoints: Number(event.target.value) })}
             />
-            <div className="lab-phone-stepper" aria-label="Fine tune national swing">
-              <button type="button" aria-label={`Decrease ${sensitivityConfig.party} swing by 0.5 points`} disabled={sensitivityConfig.nationalSwingPoints <= -20} onClick={() => adjustPhoneSwing(-0.5)}>−0.5 pp</button>
-              <button type="button" aria-label={`Increase ${sensitivityConfig.party} swing by 0.5 points`} disabled={sensitivityConfig.nationalSwingPoints >= 20} onClick={() => adjustPhoneSwing(0.5)}>+0.5 pp</button>
-            </div>
           </div>
-          <p id="lab-phone-swing-help" className="lab-phone-help">Fixed 2024 votes and candidate lists. Great Britain covers 632 seats and excludes Northern Ireland. The figures are modelled scenarios, not forecasts.</p>
+          <p id="lab-phone-swing-help" className="lab-phone-help">{sensitivity?.scope === 'NI' ? 'Northern Ireland only. Hypothetical scenario, not forecast.' : 'Great Britain excludes Northern Ireland. Hypothetical scenario, not forecast.'}</p>
+          <a className="lab-primary-action lab-phone-cta" href="#lab-phone-results">See the seat changes</a>
           {sensitivity && <div className="lab-phone-results">
-            <p className="lab-phone-outcome" role="status" aria-live="polite" aria-label="Current scenario result">
-              At {sensitivity.nationalSwingPoints > 0 ? '+' : ''}{sensitivity.nationalSwingPoints.toFixed(1)} pp, Run A changes {aFlipCount} of {sensitivity.seatCount} seat winners; Run B changes {bFlipCount}. The runs choose different winners in {divergingSensitivityRows.length} seats. Their vote-weighted {sensitivity.party} shares {sensitivity.aggregateMatches ? 'match within model tolerance' : 'do not match within model tolerance'}.
+            <p className="lab-phone-outcome" id="lab-phone-results" role="status" aria-live="polite" aria-label="Current scenario result" tabIndex="-1">
+              {sensitivity.scopeLabel}: at {sensitivity.nationalSwingPoints > 0 ? '+' : ''}{sensitivity.nationalSwingPoints.toFixed(1)} pp, Run A changes {aFlipCount} of {sensitivity.seatCount} seat winners; Run B changes {bFlipCount}. The runs choose different winners in {divergingSensitivityRows.length} seats.
             </p>
             {phoneSeatRows.length > 0 ? <>
               <h4>{divergingSensitivityRows.length > 0 ? 'First seats where A and B disagree' : 'First seats with a changed winner'}</h4>
@@ -579,6 +579,20 @@ export default function ElectionLab({
           </div>}
         </section>
 
+        <details className="lab-progressive-workbench" open={workbenchOpen} onToggle={(event) => setWorkbenchOpen(event.currentTarget.open)}>
+          <summary>
+            <span className="lab-workbench-title">More Lab tools and controls</span>
+            <span className="lab-workbench-items">Regional settings · detailed seat results · teaching · history · sources</span>
+            <span className="lab-workbench-state">Current run: {sensitivityConfig.scope}, {sensitivityConfig.party} {sensitivityConfig.nationalSwingPoints > 0 ? '+' : ''}{sensitivityConfig.nationalSwingPoints.toFixed(1)} pp; {sensitivityConfig.focusRegion} at {sensitivityConfig.focusMultiplier}x</span>
+          </summary>
+          <div className="lab-workbench-content">
+        <details className="lab-phone-precision">
+          <summary>Adjust swing in 0.5-point steps</summary>
+          <div className="lab-phone-stepper" aria-label="Fine tune national swing">
+            <button type="button" aria-label={`Decrease ${sensitivityConfig.party} swing by 0.5 points`} disabled={sensitivityConfig.nationalSwingPoints <= -20} onClick={() => adjustPhoneSwing(-0.5)}>-0.5 pp</button>
+            <button type="button" aria-label={`Increase ${sensitivityConfig.party} swing by 0.5 points`} disabled={sensitivityConfig.nationalSwingPoints >= 20} onClick={() => adjustPhoneSwing(0.5)}>+0.5 pp</button>
+          </div>
+        </details>
         <div className="lab-pathways" role="group" aria-label="Choose an Election Lab starting point">
           <button type="button" className="lab-path-card" aria-pressed={journey === 'teach'} onClick={() => {
             setLocalJourneyStep(0);
@@ -597,7 +611,7 @@ export default function ElectionLab({
         {journey && (
           <section className="lab-guide" aria-labelledby="lab-guide-title">
             <div className="lab-guide-heading">
-              <div><p className="lab-eyebrow">{journey === 'teach' ? 'Classroom path' : 'Newsroom path'}</p><h3 id="lab-guide-title">{journey === 'teach' ? 'Teach a class' : 'Build a story'}</h3></div>
+              <h3 id="lab-guide-title">{journey === 'teach' ? 'Teach a class' : 'Build a story'}</h3>
               <span className="lab-step-count">{step.time || `Step ${stepIndex + 1} of ${steps.length}`}</span>
             </div>
             <h4>{step.title}</h4>
@@ -645,14 +659,13 @@ export default function ElectionLab({
         <section className="lab-section lab-sensitivity" id="lab-sensitivity" aria-labelledby="lab-sensitivity-heading">
           <div className="lab-sensitivity-heading">
             <div><p className="lab-eyebrow">Scenario workspace · not a forecast</p><h3 id="lab-sensitivity-heading">A/B regional-swing sensitivity</h3></div>
-            <button type="button" className="lab-secondary-action" onClick={() => applySensitivity({ scope: 'GB', party: 'Labour', nationalSwingPoints: 4, focusRegion: 'Yorkshire and The Humber', focusMultiplier: 2 })}>Use Yorkshire example</button>
           </div>
           <p className="lab-note">Run A requests the same target-party percentage-point change wherever the declared slate allows it. Run B concentrates a larger change in one region, then calibrates the off-focus change to match Run A’s actual vote-weighted target-party share when possible.</p>
           <div className="lab-sensitivity-controls">
             <label>Scope
               <select value={sensitivityConfig.scope} onChange={(event) => {
                 const nextScope = event.target.value;
-                const nextRegion = nextScope === 'NI' ? 'Northern Ireland' : 'Yorkshire and The Humber';
+                const nextRegion = nextScope === 'NI' ? 'Northern Ireland' : 'Scotland';
                 applySensitivity({ ...sensitivityConfig, scope: nextScope, focusRegion: nextRegion });
               }}><option value="GB">Great Britain · 632 seats · excludes Northern Ireland</option><option value="NI">Northern Ireland · 18 seats only</option></select>
             </label>
@@ -895,6 +908,8 @@ export default function ElectionLab({
             <li key={source.id}><a href={source.url} target="_blank" rel="noreferrer">{source.name}</a><span>{source.attribution} · {source.license}</span></li>
           ))}</ul>
           <p>Reuse notes: retain source links, license attribution, and the release ID with any extract; identify modifications. Check each source’s terms before reuse.</p>
+        </details>
+          </div>
         </details>
       </>}
     </section>
