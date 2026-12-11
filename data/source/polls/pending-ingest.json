@@ -1,12 +1,12 @@
 {
   "schemaVersion": 1,
   "kind": "poll-ingest-staging",
-  "updatedAt": "2026-12-10",
+  "updatedAt": "2026-12-11",
   "promotedCount": 0,
   "provider": {
     "name": "BritPolls",
     "datasetUrl": "https://britpolls.co.uk/data/voting-intention.json",
-    "providerUpdated": "2026-12-10",
+    "providerUpdated": "2026-12-11",
     "attribution": "Staged automatically from the BritPolls voting-intention dataset; see the app attribution for licence terms."
   },
   "reviewChecklist": [
@@ -1939,6 +1939,58 @@
         "datasetUrl": "https://britpolls.co.uk/data/voting-intention.json",
         "providerUpdated": "2026-12-10",
         "ingestedAt": "2026-12-10"
+      }
+    },
+    {
+      "id": "britpolls-find-out-now-2026-12-10",
+      "pollster": "Find Out Now",
+      "date": "2026-12-10",
+      "sampleSize": 2813,
+      "geography": "unverified",
+      "type": "voting-intention",
+      "shares": {
+        "Labour": 26,
+        "Conservative": 21,
+        "Reform UK": 21,
+        "Liberal Democrats": 10,
+        "Green": 12,
+        "Scottish National Party": 3,
+        "Other": 6
+      },
+      "sourceUrl": "https://britpolls.co.uk/data/voting-intention.json",
+      "sourceLevel": "provider dataset only",
+      "sourceNote": "Automatically ingested from the BritPolls voting-intention dataset. Geography, fieldwork dates, mode and an original publisher link are unverified; the row is excluded from the descriptive average until verified.",
+      "ingested": {
+        "provider": "BritPolls",
+        "datasetUrl": "https://britpolls.co.uk/data/voting-intention.json",
+        "providerUpdated": "2026-12-11",
+        "ingestedAt": "2026-12-11"
+      }
+    },
+    {
+      "id": "britpolls-survation-2026-12-10",
+      "pollster": "Survation",
+      "date": "2026-12-10",
+      "sampleSize": 1998,
+      "geography": "unverified",
+      "type": "voting-intention",
+      "shares": {
+        "Labour": 30,
+        "Conservative": 20,
+        "Reform UK": 23,
+        "Liberal Democrats": 8,
+        "Green": 8,
+        "Scottish National Party": 3,
+        "Other": 5
+      },
+      "sourceUrl": "https://britpolls.co.uk/data/voting-intention.json",
+      "sourceLevel": "provider dataset only",
+      "sourceNote": "Automatically ingested from the BritPolls voting-intention dataset. Geography, fieldwork dates, mode and an original publisher link are unverified; the row is excluded from the descriptive average until verified.",
+      "ingested": {
+        "provider": "BritPolls",
+        "datasetUrl": "https://britpolls.co.uk/data/voting-intention.json",
+        "providerUpdated": "2026-12-11",
+        "ingestedAt": "2026-12-11"
       }
     }
   ]
