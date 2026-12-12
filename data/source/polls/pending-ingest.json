@@ -1,12 +1,12 @@
 {
   "schemaVersion": 1,
   "kind": "poll-ingest-staging",
-  "updatedAt": "2026-12-11",
+  "updatedAt": "2026-12-12",
   "promotedCount": 0,
   "provider": {
     "name": "BritPolls",
     "datasetUrl": "https://britpolls.co.uk/data/voting-intention.json",
-    "providerUpdated": "2026-12-11",
+    "providerUpdated": "2026-12-12",
     "attribution": "Staged automatically from the BritPolls voting-intention dataset; see the app attribution for licence terms."
   },
   "reviewChecklist": [
@@ -1991,6 +1991,32 @@
         "datasetUrl": "https://britpolls.co.uk/data/voting-intention.json",
         "providerUpdated": "2026-12-11",
         "ingestedAt": "2026-12-11"
+      }
+    },
+    {
+      "id": "britpolls-trajectory-partnership-2026-12-10",
+      "pollster": "Trajectory Partnership",
+      "date": "2026-12-10",
+      "sampleSize": 1461,
+      "geography": "unverified",
+      "type": "voting-intention",
+      "shares": {
+        "Labour": 31,
+        "Conservative": 19,
+        "Reform UK": 19,
+        "Liberal Democrats": 9,
+        "Green": 9,
+        "Scottish National Party": 2,
+        "Other": 3
+      },
+      "sourceUrl": "https://britpolls.co.uk/data/voting-intention.json",
+      "sourceLevel": "provider dataset only",
+      "sourceNote": "Automatically ingested from the BritPolls voting-intention dataset. Geography, fieldwork dates, mode and an original publisher link are unverified; the row is excluded from the descriptive average until verified.",
+      "ingested": {
+        "provider": "BritPolls",
+        "datasetUrl": "https://britpolls.co.uk/data/voting-intention.json",
+        "providerUpdated": "2026-12-12",
+        "ingestedAt": "2026-12-12"
       }
     }
   ]
