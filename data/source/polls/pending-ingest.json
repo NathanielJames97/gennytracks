@@ -6,7 +6,7 @@
   "provider": {
     "name": "BritPolls",
     "datasetUrl": "https://britpolls.co.uk/data/voting-intention.json",
-    "providerUpdated": "2026-12-15",
+    "providerUpdated": "2026-12-16",
     "attribution": "Staged automatically from the BritPolls voting-intention dataset; see the app attribution for licence terms."
   },
   "reviewChecklist": [
@@ -2069,6 +2069,58 @@
         "datasetUrl": "https://britpolls.co.uk/data/voting-intention.json",
         "providerUpdated": "2026-12-14",
         "ingestedAt": "2026-12-14"
+      }
+    },
+    {
+      "id": "britpolls-yougov-2026-12-14",
+      "pollster": "YouGov",
+      "date": "2026-12-14",
+      "sampleSize": 2262,
+      "geography": "unverified",
+      "type": "voting-intention",
+      "shares": {
+        "Labour": 27,
+        "Conservative": 21,
+        "Reform UK": 21,
+        "Liberal Democrats": 12,
+        "Green": 10,
+        "Scottish National Party": 3,
+        "Other": 2
+      },
+      "sourceUrl": "https://britpolls.co.uk/data/voting-intention.json",
+      "sourceLevel": "provider dataset only",
+      "sourceNote": "Automatically ingested from the BritPolls voting-intention dataset. Geography, fieldwork dates, mode and an original publisher link are unverified; the row is excluded from the descriptive average until verified.",
+      "ingested": {
+        "provider": "BritPolls",
+        "datasetUrl": "https://britpolls.co.uk/data/voting-intention.json",
+        "providerUpdated": "2026-12-16",
+        "ingestedAt": "2026-12-16"
+      }
+    },
+    {
+      "id": "britpolls-lord-ashcroft-polls-2026-12-07",
+      "pollster": "Lord Ashcroft Polls",
+      "date": "2026-12-07",
+      "sampleSize": 5039,
+      "geography": "unverified",
+      "type": "voting-intention",
+      "shares": {
+        "Labour": 30,
+        "Conservative": 26,
+        "Reform UK": 17,
+        "Liberal Democrats": 7,
+        "Green": 11,
+        "Scottish National Party": 2,
+        "Other": 5
+      },
+      "sourceUrl": "https://britpolls.co.uk/data/voting-intention.json",
+      "sourceLevel": "provider dataset only",
+      "sourceNote": "Automatically ingested from the BritPolls voting-intention dataset. Geography, fieldwork dates, mode and an original publisher link are unverified; the row is excluded from the descriptive average until verified.",
+      "ingested": {
+        "provider": "BritPolls",
+        "datasetUrl": "https://britpolls.co.uk/data/voting-intention.json",
+        "providerUpdated": "2026-12-16",
+        "ingestedAt": "2026-12-16"
       }
     }
   ]
