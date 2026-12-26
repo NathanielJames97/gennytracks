@@ -1,12 +1,12 @@
 # Election Lab access and owner administration
 
-> **Current candidate status:** local branch `codex/gennytracks-full-release-local`,
-> based on public candidate `a8f3da19448d0ac57271e78c47f57251bff746db`.
-> Access, admin and private scenario screens are wired into `src/App.jsx` at
-> `/?view=access` and `/?view=admin`; the Lab includes an entitled private-save
-> area. This branch is unpublished. Production, GitHub main, OAuth settings,
-> production D1, and billing were not changed. Keep this as an unconfigured
-> local candidate until owner setup and a protected runtime test are complete.
+> **Research workspace, 26 December 2026.** Account and owner screens are at
+> `/?view=access` and `/?view=admin`. Saved research is at `/?view=saved`.
+> Device-only saves use the browser profile. Private research requires an
+> authenticated session and a valid grant. Production and preview have
+> distinct D1 bindings. This release needs no migration or credential change.
+> The earlier beta setup instructions below apply to new environments.
+> Never repeat the owner bootstrap on an existing installation.
 
 The public atlas, election results, Lab scenarios, share links, exports,
 Discovery and Compare remain open. Self-service purchase is marked **Coming

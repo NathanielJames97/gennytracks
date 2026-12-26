@@ -27,9 +27,8 @@ describe('Election Lab access screens', () => {
     global.fetch.mockResolvedValue(jsonResponse({ authenticated: false }));
     render(<AccessPortal onNavigate={vi.fn()} />);
     expect(await screen.findByRole('button', { name: 'Sign in with passkey' })).toBeInTheDocument();
-    expect(screen.getByText('Coming soon')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Purchase unavailable' })).toBeDisabled();
-    fireEvent.click(screen.getByRole('button', { name: 'Purchase unavailable' }));
+    expect(screen.getByText(/Access is by invitation/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /checkout|purchase|pay now|subscribe/i })).not.toBeInTheDocument();
     await waitFor(() => expect(global.fetch).toHaveBeenCalledTimes(1));
     expect(global.fetch.mock.calls.map(([url]) => url)).toEqual(['/api/auth/me']);
   });

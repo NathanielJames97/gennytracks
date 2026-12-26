@@ -71,8 +71,8 @@ function HistoryChart({ title, snapshots, series, valueLabel, formatValue, chart
           <desc id={`${chartId}-description`}>{valueLabel} by election for {snapshots[0]?.seat.name}.</desc>
           {[0, 0.25, 0.5, 0.75, 1].map((tick) => (
             <g key={tick}>
-              <line x1={CHART.left} x2={CHART.width - CHART.right} y1={yAt(tick)} y2={yAt(tick)} stroke="#343946" />
-              <text x={CHART.left - 6} y={yAt(tick) + 4} textAnchor="end" fill="#98a0b3" fontSize="10">{Math.round(tick * 100)}%</text>
+              <line x1={CHART.left} x2={CHART.width - CHART.right} y1={yAt(tick)} y2={yAt(tick)} stroke="#d8e2e8" />
+              <text x={CHART.left - 6} y={yAt(tick) + 4} textAnchor="end" fill="#526577" fontSize="10">{Math.round(tick * 100)}%</text>
             </g>
           ))}
           {series.keys.map((key, keyIndex) => {
@@ -98,7 +98,7 @@ function HistoryChart({ title, snapshots, series, valueLabel, formatValue, chart
             );
           })}
           {snapshots.map((snapshot, index) => (
-            <text key={snapshot.election.id} x={xAt(index, snapshots.length)} y={CHART.height - 7} textAnchor="middle" fill="#98a0b3" fontSize="9">
+            <text key={snapshot.election.id} x={xAt(index, snapshots.length)} y={CHART.height - 7} textAnchor="middle" fill="#526577" fontSize="9">
               {snapshot.election.isNotional ? '2019*' : snapshot.election.year}
             </text>
           ))}
@@ -210,7 +210,7 @@ export default function HistoryPanel({
   turnoutSeries.keys = ['Turnout'];
   return (
     <section className="history-panel">
-      <h2>{seat.name}</h2>
+      <h2 className="sr-only">Election history for {seat.name}</h2>
       <p className="note">The timeline compares results that use the same constituency boundary set.</p>
       {history.length > 1 ? (
         <ol className="history-timeline">

@@ -174,3 +174,15 @@ The validator verifies that source license and attribution fields are present
 and referenced. It does not make a legal determination about reuse rights.
 Generated data under `public/data/` and copied portraits under
 `public/photos/` are gitignored build outputs.
+
+## Context beyond the UK
+
+The default atlas uses local [Natural Earth 1:10m Admin 0 Countries](https://naturalearth.s3.amazonaws.com/10m_cultural/ne_10m_admin_0_countries.zip)
+outlines (v5.1.1, public domain). The downloaded archive has SHA-256
+`ce1ac7036499a0edd641fbc093cd209a98f96a49d2eca8480aaacad35138a7f6`.
+For `public/atlas-land.geojson`, exclude the UK, clip to longitude −26 to
+19 and latitude 39 to 68, keep polygons above 0.002 square degrees, simplify
+each with a topology-preserving tolerance of 0.012 degrees and round exterior
+coordinates to four decimals. This layer only provides visual context.
+All electoral shading, area selections and comparisons use the three documented
+constituency sets. Street tiles are an optional OpenStreetMap layer.

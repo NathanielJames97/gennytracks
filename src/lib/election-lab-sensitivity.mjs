@@ -1,5 +1,5 @@
 import { canonicalPartyName } from './parties.mjs';
-import { SCENARIO_METHOD_VERSION, simulateUniformSwing } from './scenario.js';
+import { SCENARIO_METHOD_VERSION, adjustedTargetShare, candidateTargetShare, simulateUniformSwing } from './scenario.js';
 import { RESEARCH_METHODS } from './research-methods.mjs';
 
 export const ELECTION_LAB_SENSITIVITY_VERSION = RESEARCH_METHODS.electionLabSensitivity;
@@ -66,16 +66,46 @@ function simulate(seats, party, swingPoints) {
   return new Map(simulateUniformSwing(seats, party, swingPoints).map((seat) => [seat.id, seat]));
 }
 
-function targetAggregateFor(seats, party, swingPoints) {
-  return weightedPartyShare(seats, party, simulate(seats, party, swingPoints));
+// Only the weighted share of the target party changes the calibration. Prepare
+// declared contenders once instead of rebuilding and sorting every candidate
+// in every constituency on each of the 60 bisection steps.
+function prepareTargetAggregate(seats, party) {
+  const inputs = simulateUniformSwing(seats, party, 0).map((seat) => {
+    const weight = seat.validVotes;
+    if (!Number.isFinite(weight) || weight < 0) throw new Error('Missing valid votes for ' + seat.name);
+    const candidates = seat.simulatedCandidates;
+    const fixed = targetShare(seat, party, seat);
+    if (!seat.scenarioTargetEligible || !candidates?.length) return { weight, fixed };
+    const eligible = candidates.filter((row) => row.party === party);
+    const votes = eligible.reduce((sum, row) => sum + row.votes, 0);
+    const total = candidates.reduce((sum, row) => sum + row.votes, 0);
+    return { weight, eligible, votes, baseline: votes / total };
+  });
+  const totalWeight = inputs.reduce((sum, row) => sum + row.weight, 0);
+  return (points) => {
+    const delta = points / 100;
+    let total = 0;
+    for (const { weight, fixed, eligible, votes, baseline } of inputs) {
+      if (!eligible) {
+        total += weight * fixed;
+        continue;
+      }
+      const share = adjustedTargetShare(baseline, true, delta);
+      let projected = 0;
+      for (const row of eligible) projected += candidateTargetShare(share, row.votes, votes, eligible.length);
+      total += weight * projected;
+    }
+    return total / totalWeight;
+  };
 }
 
 function calibrateOutsideSwing(outsideSeats, party, targetAggregate) {
   if (!outsideSeats.length || !outsideSeats.some((seat) => seat.validVotes > 0)) {
     return { swingPoints: null, achievable: false, achievedAggregate: null };
   }
-  const lowValue = targetAggregateFor(outsideSeats, party, -100);
-  const highValue = targetAggregateFor(outsideSeats, party, 100);
+  const aggregateAt = prepareTargetAggregate(outsideSeats, party);
+  const lowValue = aggregateAt(-100);
+  const highValue = aggregateAt(100);
   if (targetAggregate <= lowValue) return { swingPoints: -100, achievable: targetAggregate === lowValue, achievedAggregate: lowValue };
   if (targetAggregate >= highValue) return { swingPoints: 100, achievable: targetAggregate === highValue, achievedAggregate: highValue };
 
@@ -83,14 +113,14 @@ function calibrateOutsideSwing(outsideSeats, party, targetAggregate) {
   let high = 100;
   for (let index = 0; index < 60; index += 1) {
     const middle = (low + high) / 2;
-    if (targetAggregateFor(outsideSeats, party, middle) < targetAggregate) low = middle;
+    if (aggregateAt(middle) < targetAggregate) low = middle;
     else high = middle;
   }
   const swingPoints = (low + high) / 2;
   return {
     swingPoints,
     achievable: true,
-    achievedAggregate: targetAggregateFor(outsideSeats, party, swingPoints),
+    achievedAggregate: aggregateAt(swingPoints),
   };
 }
 

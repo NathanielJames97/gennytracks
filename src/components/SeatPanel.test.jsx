@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { expect, test } from 'vitest';
 import SeatPanel from './SeatPanel';
 
@@ -23,10 +23,14 @@ const projected = {
 test('shows the applied projected winner alongside the declared winner', () => {
   render(<SeatPanel seat={declared} election={{ id: '2024', label: '2024' }} scenarioSeat={projected} />);
 
-  expect(screen.getByText(/Declared winner:/)).toBeInTheDocument();
-  expect(screen.getByText('Projected winner:')).toBeInTheDocument();
+  expect(screen.getByText('Declared winner')).toBeInTheDocument();
+  expect(screen.getByText(/Projected winner/)).toHaveTextContent('Projected winner Labour · Candidate L');
   expect(screen.getByText('Labour', { selector: 'strong' })).toBeInTheDocument();
-  expect(screen.getByText(/candidate votes remain below for comparison/)).toBeInTheDocument();
+  const measure = screen.getByRole('combobox', { name: 'Ballot measure' });
+  expect(measure).toHaveValue('projected');
+  expect(screen.getByRole('row', { name: /Candidate L/ })).toHaveTextContent(/39(\.0)?%44(\.0)?%/);
+  fireEvent.change(measure, { target: { value: 'share' } });
+  expect(screen.getByRole('row', { name: /Candidate L/ })).toHaveTextContent('2,340');
 });
 
 test('does not show an unapplied scenario as a seat result', () => {

@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef } from 'react';
-import { GeoJSON, MapContainer, TileLayer, useMap } from 'react-leaflet';
+import { GeoJSON, MapContainer, useMap } from 'react-leaflet';
+import AtlasLand from './AtlasLand';
+import { partyInk } from '../lib/explorer';
 import { canonicalPartyName } from '../lib/parties.mjs';
 import { syncMapView } from '../lib/map-sync';
 import { regionName } from '../lib/comparison';
@@ -8,8 +10,7 @@ import { UK_IRELAND_BOUNDS } from '../lib/map-bounds';
 
 const NO_RESULT = '#596273';
 const CHANGE_OUTLINE = '#FFE16B';
-const TILE_URL = 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png';
-const TILE_ATTRIBUTION = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
+
 
 function SyncMaps({ side, maps }) {
   const map = useMap();
@@ -46,6 +47,8 @@ function ComparisonViewport({ boundaries, seatById, area }) {
   }, [boundaries, seatById, area]);
   useEffect(() => { map.fitBounds(extent, { padding: [20, 20], animate: false }); }, [map, extent]);
   useEffect(() => {
+    if (!map.getContainer) return;
+    map.attributionControl?.setPrefix(false);
     if (typeof ResizeObserver === 'undefined') return;
     let frame;
     const observer = new ResizeObserver(() => {
@@ -61,7 +64,9 @@ function ComparisonViewport({ boundaries, seatById, area }) {
 function ComparisonMap({ side, election, boundaries, seatById, changedIds, maps, onSelectSeat, area, visibleIds, sameBoundaries }) {
   const onEachFeature = useCallback((feature, layer) => {
     const seat = seatById.get(feature.properties.id);
-    layer.bindTooltip(feature.properties.name, { sticky: true, direction: 'top' });
+    const tip = document.createElement('span');
+    tip.textContent = [feature.properties.name, seat?.partyGroup].filter(Boolean).join(' · ');
+    layer.bindTooltip(tip, { sticky: true, direction: 'top' });
     layer.on('click', () => { if (seat) onSelectSeat(seat, election.id); });
   }, [seatById, onSelectSeat, election.id]);
   const style = useCallback((feature) => {
@@ -70,20 +75,21 @@ function ComparisonMap({ side, election, boundaries, seatById, changedIds, maps,
     const inScope = seat && (!area || regionName(seat) === area) && (!sameBoundaries || !visibleIds || visibleIds.has(id));
     const changed = changedIds.has(id) && inScope;
     return {
-      fillColor: seat?.colour || NO_RESULT,
-      fillOpacity: inScope ? 0.78 : 0.08,
-      color: changed ? CHANGE_OUTLINE : '#c9cfdb',
-      weight: changed ? 2.8 : 0.55,
+      fillColor: seat ? partyInk(seat.partyGroup, seat.colour) : NO_RESULT,
+      fillOpacity: inScope ? .91 : .12,
+      color: changed ? CHANGE_OUTLINE : '#fff',
+      weight: changed ? 1.15 : .4,
     };
   }, [seatById, changedIds, area, visibleIds, sameBoundaries]);
 
   return (
     <section className="comparison-map-card" aria-label={`${election.label} map`}>
       <h3 className="comparison-map-title">{election.label}</h3>
-      <MapContainer bounds={UK_IRELAND_BOUNDS} maxBounds={UK_IRELAND_BOUNDS} maxBoundsViscosity={1} scrollWheelZoom className="leaflet-host comparison-leaflet">
+      <MapContainer bounds={UK_IRELAND_BOUNDS} maxBounds={[[45, -16], [65, 9]]} maxBoundsViscosity={.85}
+        zoomSnap={.1} minZoom={3.1} maxZoom={15} scrollWheelZoom={false} className="leaflet-host comparison-leaflet">
         <SyncMaps side={side} maps={maps} />
         <ComparisonViewport boundaries={boundaries} seatById={seatById} area={area} />
-        <TileLayer attribution={TILE_ATTRIBUTION} url={TILE_URL} bounds={UK_IRELAND_BOUNDS} noWrap keepBuffer={1} />
+        <AtlasLand labels={false} />
         {boundaries && <GeoJSON key={`${election.id}-${election.boundarySetId}`} data={boundaries} style={style} onEachFeature={onEachFeature} />}
       </MapContainer>
     </section>
@@ -115,22 +121,22 @@ export default function ComparisonMaps({
     <div className="comparison-map-workspace">
       <div className="comparison-map-pair">
         <ComparisonMap
-          side="left" election={election} boundaries={boundaries}
-          seatById={selectedById} changedIds={changedIds} maps={maps} onSelectSeat={onSelectSeat}
+          side="left" election={comparison} boundaries={comparisonBoundaries}
+          seatById={comparisonById} changedIds={changedIds} maps={maps} onSelectSeat={onSelectSeat}
           area={area} visibleIds={visibleIds} sameBoundaries={sameBoundaries}
         />
         <ComparisonMap
-          side="right" election={comparison} boundaries={comparisonBoundaries}
-          seatById={comparisonById} changedIds={changedIds} maps={maps} onSelectSeat={onSelectSeat}
+          side="right" election={election} boundaries={boundaries}
+          seatById={selectedById} changedIds={changedIds} maps={maps} onSelectSeat={onSelectSeat}
           area={area} visibleIds={visibleIds} sameBoundaries={sameBoundaries}
         />
       </div>
       <div className="comparison-map-caption">
-        {area && <span>Area: {area}</span>}
-        <span>{groupedSource ? 'Fill shows the leading reported party group; some source categories combine parties.' : 'Fill colour shows the winning party.'}</span>
+        <span>Pan or zoom either map. {groupedSource ? 'Colours show the leading party group.' : 'Colours show the winning party.'}</span>
         {sameBoundaries
-          ? <span><i aria-hidden="true" /> Gold outlines mark seats where the winner changed. Dimmed seats are outside the active filters.</span>
-          : <span>Boundary sets differ, so seat-by-seat winner changes are not mapped.</span>}
+          ? <span><i aria-hidden="true" /> Gold outlines show a change of winner.</span>
+          : <span>Each map uses its own boundaries.</span>}
+        <a href="https://www.naturalearthdata.com/" target="_blank" rel="noreferrer">Natural Earth</a>
       </div>
     </div>
   );

@@ -3,55 +3,41 @@ import userEvent from '@testing-library/user-event';
 import { expect, test, vi } from 'vitest';
 import Overview from './Overview';
 
-const SUMMARY = {
-  totals: { validVotes: 1000, turnout: 0.6, candidates: 10 },
-  parties: [{ party: 'Labour', seats: 1, colour: '#e4003b' }],
-  voteShare: [{ party: 'Labour', share: 0.6, colour: '#e4003b' }],
-  swings: [],
-  regions: [{ region: 'East Midlands', seats: 47 }],
-  majorityBands: [{ label: '0-1k', seats: 1 }, { label: '1-2k', seats: 0 }],
-};
+function setup(filters = {}) {
+  const election = { id: '2024', year: 2024, label: '2024', date: '2024-07-04' };
+  const seats = [{ region: 'East Midlands' }];
+  const results = { total: 1, votes: 600, turnout: .6, electorate: 1000,
+    parties: [{ party: 'Labour', seats: 1, votes: 300, share: .5, colour: '#e4003b' }] };
+  const update = vi.fn();
+  render(<Overview {...{ election, seats, results, update }} elections={[election]} onHighlight={vi.fn()}
+    state={{ filters: {}, ...filters }} />);
+  return update;
+}
 
-test('region chart buttons select by keyboard and expose the selected state', () => {
-  const onSelectRegion = vi.fn();
-  render(
-    <Overview
-      summary={SUMMARY}
-      election={{ candidateDataGranularity: 'candidate' }}
-      onSelectRegion={onSelectRegion}
-    />,
-  );
-
-  const region = screen.getByRole('button', { name: /East Midlands/ });
-  expect(region).toHaveAttribute('aria-pressed', 'false');
-
-  region.focus();
-  userEvent.keyboard('{Enter}');
-
-  expect(onSelectRegion).toHaveBeenCalledWith('East Midlands');
+test('keyboard selection distinguishes a party’s ballot appearances from seats won', async () => {
+  const update = setup();
+  const winner = screen.getByRole('button', { name: /Labour/ });
+  winner.focus();
+  await userEvent.keyboard('{Enter}');
+  expect(update).toHaveBeenCalledWith({ party: 'Labour' });
+  fireEvent.click(screen.getByRole('button', { name: 'Votes' }));
+  const onBallot = screen.getByRole('button', { name: /Labour/ });
+  expect(onBallot).toHaveTextContent('300');
+  fireEvent.click(onBallot);
+  expect(update).toHaveBeenLastCalledWith({ filters: { support: 'Labour', minShare: '', maxShare: '' } });
 });
 
-test('region filter has its own clear action and keeps party selection separate', () => {
-  const onSelectParty = vi.fn();
-  const onSelectRegion = vi.fn();
-  const onClearRegion = vi.fn();
-  render(
-    <Overview
-      summary={SUMMARY}
-      election={{ candidateDataGranularity: 'candidate' }}
-      activeParty="Labour"
-      onSelectParty={onSelectParty}
-      activeRegion="East Midlands"
-      onSelectRegion={onSelectRegion}
-      onClearRegion={onClearRegion}
-    />,
-  );
-
-  expect(screen.getByRole('button', { name: /East Midlands/ })).toHaveAttribute('aria-pressed', 'true');
+test('keyboard region selection and clearing leave the independent party filter alone', async () => {
+  const update = setup({ party: 'Labour', region: 'East Midlands' });
+  fireEvent.click(screen.getByRole('button', { name: 'Regions' }));
+  const region = screen.getByRole('button', { name: /East Midlands/ });
+  expect(region).toHaveAttribute('aria-pressed', 'true');
+  region.focus();
+  await userEvent.keyboard('{Enter}');
+  expect(update).toHaveBeenCalledWith({ region: '' });
   fireEvent.click(screen.getByRole('button', { name: 'Clear region filter' }));
-  expect(onClearRegion).toHaveBeenCalledOnce();
-  expect(onSelectRegion).not.toHaveBeenCalled();
-
-  fireEvent.click(screen.getAllByRole('button', { name: /Labour/ })[0]);
-  expect(onSelectParty).toHaveBeenCalledWith(null);
+  expect(update).toHaveBeenCalledTimes(2);
+  expect(update).toHaveBeenLastCalledWith({ region: '' });
+  fireEvent.click(screen.getByRole('button', { name: 'Clear party filter' }));
+  expect(update).toHaveBeenLastCalledWith({ party: '' });
 });

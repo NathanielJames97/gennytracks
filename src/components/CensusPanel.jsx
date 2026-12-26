@@ -1,5 +1,7 @@
 import React, { useMemo, useState } from 'react';
-import BarChart from './BarChart';
+import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Map, ScatterChart, Table2 } from 'lucide-react';
+import { censusSeries, censusValue, histogram, median } from '../lib/census';
+import { matchesWords, partyInk } from '../lib/explorer';
 import { pct, pctAdaptive } from '../lib/analysis';
 
 const CENSUS_SOURCE_LINKS = {
@@ -17,22 +19,14 @@ const CENSUS_SOURCE_LINKS = {
   ],
 };
 
-/**
- * Census detail for one seat, shown inside the seat panel area.
- *
- * Available census measures use official 2021 England and Wales tables.
- * Scottish (2022) and Northern Irish (2021) inputs are not yet included.
- */
 export default function CensusPanel({ seat }) {
   if (!seat) return null;
   if (!seat.census) {
     return (
       <section className="census-panel">
-        <h3 className="sub">Census context</h3>
+        <h2 className="compact-heading sub">Census context</h2>
         <p className="note">
-          No census measures are available for this seat yet. {seat.country === 'Scotland'
-            ? 'Scotland’s census was in 2022; its published tables and allocation to 2024 constituencies have not been added.'
-            : 'Northern Ireland’s Census 2021 tables and allocation to 2024 constituencies have not been added.'}
+          There is no census profile for this result. Open the 2024 general election to explore census measures.
         </p>
       </section>
     );
@@ -58,15 +52,15 @@ export default function CensusPanel({ seat }) {
 
   return (
     <section className="census-panel">
-      <h3 className="sub">Who lives here · Census {c.censusYear}</h3>
+      <h2 className="compact-heading sub">Who lives here · Census {c.censusYear}</h2>
       <dl className="census-stats">
         <div>
           <dt>Residents (Census {c.censusYear})</dt>
-          <dd>{c.population.toLocaleString()}</dd>
+          <dd>{c.population?.toLocaleString('en-GB') ?? '—'}</dd>
         </div>
         <div>
           <dt>Electorate (2024)</dt>
-          <dd>{seat.electorate.toLocaleString()}</dd>
+          <dd>{seat.electorate?.toLocaleString('en-GB') ?? '—'}</dd>
         </div>
       </dl>
 
@@ -96,13 +90,13 @@ export default function CensusPanel({ seat }) {
       )}
       <p className="note muted">
         {c.censusSource}. {c.censusMethod}. Age is the share of all
-        residents aged 65+; housing divides owner-occupied households in
+        residents aged 65+. The measure for housing divides owner-occupied households in
         Scotland and Northern Ireland, and owned or shared-ownership households
-        in England and Wales, by occupied households. Education category labels and thresholds
-        differ by country, as noted above. Sources:{' '}
+        in England and Wales, by all occupied households. Education category labels and thresholds
+        differ by country, as noted above.
         {(CENSUS_SOURCE_LINKS[c.censusSourceId] ?? []).map((source, index) => (
           <React.Fragment key={source.href}>
-            {index > 0 ? '; ' : ''}
+            {index > 0 ? ' · ' : ''}
             <a href={source.href} target="_blank" rel="noreferrer">{source.label}</a>
           </React.Fragment>
         ))}
@@ -111,72 +105,129 @@ export default function CensusPanel({ seat }) {
   );
 }
 
-/**
- * National census overview: every metric's distribution, and the party whose
- * winning seats sit furthest above or below the national median.
- */
-export function CensusOverview({ summary, seats, onSelectSeat }) {
-  const [active, setActive] = useState(null);
-  const metrics = useMemo(() => summary?.census?.metrics ?? [], [summary]);
+const PAGE_SIZE = 12;
 
-  const rows = useMemo(() => metrics.map((m) => {
-    const vals = seats
-      .map((s) => s.census?.[m.seatKey])
-      .filter(Number.isFinite)
-      .sort((a, b) => a - b);
-    const band = (lo, hi) => vals.filter((v) => v >= lo && v < hi).length;
-    return {
-      key: m.seatKey,
-      m,
-      n: vals.length,
-      median: vals[Math.floor(vals.length / 2)],
-      bands: [
-        { label: m.ticks[0], n: band(0, (m.ticks[1] && m.domain[0] + (m.domain[1] - m.domain[0]) / 3) ?? m.domain[1] / 3) },
-        { label: m.ticks[1], n: band(m.domain[0] + (m.domain[1] - m.domain[0]) / 3, m.domain[0] + 2 * (m.domain[1] - m.domain[0]) / 3) },
-        { label: m.ticks[2], n: band(m.domain[0] + 2 * (m.domain[1] - m.domain[0]) / 3, m.domain[1] + 1) },
-      ].map((b, i) => ({ ...b, key: `${m.seatKey}-${i}` })),
-    };
-  }), [metrics, seats]);
-
-  if (!metrics.length) return null;
-
-  return (
-    <div className="census-overview">
-      <p className="note">
-        {summary.census.note} {summary.census.seats.toLocaleString()} seats currently have data.
-      </p>
-
-      {rows.map((r) => (
-        <div key={r.key}>
-          <h3 className="sub">
-            {r.m.label}
-            <span className="muted"> · median {r.m.unit === 'people'
-              ? Math.round(r.median).toLocaleString()
-              : pct(r.median, 1)}</span>
-          </h3>
-          <p className="note">
-            {r.m.hint} {r.m.definition} Coverage: {Object.values(r.m.coverageByCountry ?? {}).reduce((sum, n) => sum + n, 0)} seats ({Object.entries(r.m.coverageByCountry ?? {})
-              .filter(([, n]) => n > 0)
-              .map(([country, n]) => `${country} ${n}`)
-              .join(', ')}).
-            {r.m.sourceUrl && <> Source: <a href={r.m.sourceUrl} target="_blank" rel="noreferrer">{r.m.source}</a>.</>}
-          </p>
-          <BarChart
-            rows={r.bands.map((b) => ({ ...b, value: b.n, colour: '#5cc8d7' }))}
-            ariaLabel={`Distribution of ${r.m.label}`}
-            formatValue={(v) => `${v} seats`}
-            onSelect={(bandKey) => setActive((current) => (current === bandKey ? null : bandKey))}
-            selected={active}
-          />
-        </div>
-      ))}
-
-      <p className="note muted">
-        Correlation between these measures and the 2024 result is on the
-        Correlate tab.
-      </p>
+export function CensusRows({ points, metric, outcome, onSelect, onFocus }) {
+  const [query, setQuery] = useState('');
+  const [desc, setDesc] = useState(true);
+  const [column, setColumn] = useState('x');
+  const [page, setPage] = useState(0);
+  const rows = useMemo(() => points.filter((p) => matchesWords(p.seat.name + ' ' + p.seat.id, query))
+    .sort((a, b) => (a[column] - b[column]) * (desc ? -1 : 1) || a.seat.name.localeCompare(b.seat.name)),
+  [points, query, column, desc]);
+  const last = Math.max(0, Math.ceil(rows.length / PAGE_SIZE) - 1);
+  const index = Math.min(page, last);
+  const sort = (key, label) => <th scope="col" className="num" aria-sort={column !== key ? 'none' : desc ? 'descending' : 'ascending'}>
+    <button onClick={() => { setColumn(key); setDesc(key !== column || !desc); setPage(0); }}>
+      {label}{column === key && (desc ? <ArrowDown /> : <ArrowUp />)}</button></th>;
+  return <section className="census-rows">
+    <div className="between"><h3>Constituencies ({rows.length})</h3>
+      <input type="search" placeholder="Find in these seats" aria-label="Find in these seats" value={query}
+        onChange={(event) => { setQuery(event.target.value); setPage(0); }} />
     </div>
-  );
+    {rows.length ? <>
+      <table><thead><tr><th scope="col">Constituency</th>{sort('x', outcome ? 'Census' : 'Value')}
+        {outcome && sort('y', 'Election')}</tr></thead>
+        <tbody>{rows.slice(index * PAGE_SIZE, (index + 1) * PAGE_SIZE).map(({ seat, x, y }) =>
+          <tr key={seat.id} onPointerEnter={() => onFocus?.(seat.id)}>
+            <th scope="row">
+              <button className="link" onFocus={() => onFocus?.(seat.id)} onClick={() => onSelect(seat)}>{seat.name}</button>
+              <small><i className="party-dot" style={{ background: partyInk(seat.partyGroup, seat.colour) }} />{seat.partyGroup}</small>
+            </th><td className="num">{censusValue(metric, x)}</td>{outcome && <td className="num">{pctAdaptive(y)}</td>}
+          </tr>)}</tbody>
+      </table>
+      {last > 0 && <div className="comparison-pagination">
+        <button className="btn" onClick={() => setPage(index - 1)} disabled={!index} aria-label="Previous seats"><ChevronLeft /></button>
+        <span>{index + 1} of {last + 1}</span>
+        <button className="btn" onClick={() => setPage(index + 1)} disabled={index === last} aria-label="Next seats"><ChevronRight /></button>
+      </div>}
+    </> : <p className="hint">No seats match that search.</p>}
+  </section>;
+}
+
+export function MetricNote({ metric }) {
+  const coverage = Object.entries(metric.coverageByCountry || {}).filter(([, n]) => n > 0);
+  const sources = [...new Set(Object.values(metric.sourceIds || {}))];
+  return <div className="measure-note">
+    <p>{metric.seatKey === 'population' ? 'Usual residents recorded in each national census.' : metric.definition || metric.hint}</p>
+    {coverage.length > 0 && <p>Coverage across the full dataset · {coverage.map(([country, n]) => country + ' ' + n).join(', ')}</p>}
+    <p>Sources · {sources.length ? sources.map((id) => CENSUS_SOURCE_LINKS[id]?.[0]).filter(Boolean)
+      .map((item) => <a key={item.href} href={item.href} target="_blank" rel="noreferrer">{item.label}</a>) :
+      metric.sourceUrl ? <a href={metric.sourceUrl} target="_blank" rel="noreferrer">{metric.source}</a> : metric.source}</p>
+  </div>;
+}
+
+function Distribution({ metric, points, onSelectSeat, onView }) {
+  const [band, setBand] = useState(null);
+  const people = metric.unit === 'people';
+  const bins = histogram(points, people);
+  const max = Math.max(...bins.map((b) => b.points.length));
+  const mid = median(points.map((p) => p.x));
+  const label = (n) => censusValue(metric, n);
+  const edge = (n) => people ? label(n) : +(n * 100).toFixed(3) + '%';
+  const interval = (b) => edge(b.lower) + (b.last ? ' to ' : ' to under ') + edge(b.upper);
+  const active = bins[band];
+  return <section className="measure-detail">
+    <div className="between"><h2>{metric.label}</h2>
+      <div className="row">
+        <button className="btn" onClick={() => onView('overview')}><Map />Map</button>
+        <button className="btn" onClick={() => onView('list')}><Table2 />Table</button>
+        <button className="btn primary" onClick={() => onView('correlate')}><ScatterChart />Compare</button>
+      </div></div>
+    {points.length ? <>
+      <dl className="comparison-figures">
+        <div><dt>Seats with data</dt><dd>{points.length}</dd></div>
+        <div><dt>Lowest</dt><dd>{label(Math.min(...points.map((p) => p.x)))}</dd></div>
+        <div><dt>Median</dt><dd>{label(mid)}</dd></div>
+        <div><dt>Highest</dt><dd>{label(Math.max(...points.map((p) => p.x)))}</dd></div>
+      </dl>
+      <h3>Seats by {people ? 'population' : 'percentage'}</h3>
+      <p className="hint">Select a bar to narrow the list below. Exports include the full distribution.</p>
+      <div className="histogram" role="group" aria-label={'Distribution of ' + metric.label}>
+        {bins.map((bin, index) => {
+          const count = bin.points.length;
+          const text = interval(bin) + ' · ' + count + (count === 1 ? ' seat' : ' seats');
+          return <button key={index} title={text} aria-label={text} aria-pressed={band === index} disabled={!count}
+            onClick={() => setBand(band === index ? null : index)}>
+            <strong>{count}</strong><span style={{ height: count / max * 80 + '%' }} />
+          </button>;
+        })}
+      </div>
+      <div className="between histogram-axis"><span>{edge(bins[0].lower)}</span>
+        <span>{edge(bins.at(-1).upper)}</span></div>
+      {active && <div className="active-filters"><strong>{interval(active)}</strong>
+        <button onClick={() => setBand(null)}>All ranges</button></div>}
+    </> : <p className="boundary-warning">No seats in this selection have that measure. Change the measure or clear the filters.</p>}
+    <MetricNote metric={metric} />
+    {points.length > 0 && <CensusRows key={band} metric={metric} points={active?.points || points} onSelect={onSelectSeat} />}
+  </section>;
+}
+
+export function CensusOverview({ summary, seats, onSelectSeat, current, onChange, onView }) {
+  const metrics = summary?.census?.metrics || [];
+  const rows = metrics.map((metric) => {
+    const points = censusSeries(metric, seats);
+    return { metric, points, mid: median(points.map((p) => p.x)) };
+  });
+  const selected = rows.find((row) => row.metric.seatKey === current) || rows[0];
+  if (!selected) return <p className="hint">This election has no census measures.</p>;
+  return <div className="census-overview">
+    <aside className="measures-menu">
+      <h2>Measures</h2>
+      <p className="hint">2024 boundaries · Census 2021 in England, Wales and Northern Ireland, 2022 in Scotland.</p>
+      <div className="measure-choices">
+        <div className="between"><span>Measure</span><span>Median</span></div>
+        {rows.map(({ metric, mid }) => <button key={metric.seatKey} onClick={() => onChange(metric.seatKey)}
+          aria-pressed={metric.seatKey === selected.metric.seatKey}>
+          <span>{metric.label}</span><strong>{censusValue(metric, mid)}</strong>
+        </button>)}
+      </div>
+      <select aria-label="Census measure" value={selected.metric.seatKey} onChange={(event) => onChange(event.target.value)}>
+        {metrics.map((metric) => <option key={metric.seatKey} value={metric.seatKey}>{metric.label}</option>)}
+      </select>
+    </aside>
+    <Distribution key={selected.metric.seatKey + seats.map((s) => s.id).join()} {...selected} onSelectSeat={onSelectSeat} onView={onView} />
+  </div>;
 }
 
 export { pctAdaptive };

@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
-import { downloadCsvRows } from '../lib/share';
+import { ResearchSession } from '../lib/research-session';
+import { downloadCsvRows, publicResearchUrl } from '../lib/share';
 import { CONSTITUENCY_DOSSIER_METHOD_VERSION, makeConstituencyDossier, makeConstituencyDossierCsv } from '../lib/constituency-dossier.mjs';
 
 const number = (value) => Number.isFinite(value) ? new Intl.NumberFormat('en-GB').format(value) : 'Not reported';
@@ -24,6 +25,7 @@ function ResultFacts({ label, row }) {
 }
 
 export default function ConstituencyDossier({ seat, replay, onOpenCurrentSeat = () => {}, onOpenCompare = () => {} }) {
+  const { privateMode } = React.useContext(ResearchSession);
   const [message, setMessage] = useState('');
   const dossier = useMemo(() => {
     if (replay?.status !== 'ready' || !replay.data) return null;
@@ -48,7 +50,7 @@ export default function ConstituencyDossier({ seat, replay, onOpenCurrentSeat = 
   };
   const copyReplayLink = async () => {
     if (typeof window === 'undefined') return;
-    const url = new URL(window.location.href);
+    const url = new URL(publicResearchUrl());
     const isPinnedSeatLink = url.searchParams.get('view') === 'seat'
       && url.searchParams.get('seat') === seat.id
       && url.searchParams.get('dataRelease') === replay?.data?.release?.releaseId
@@ -123,7 +125,7 @@ export default function ConstituencyDossier({ seat, replay, onOpenCurrentSeat = 
       <p className="note">Dossier method {CONSTITUENCY_DOSSIER_METHOD_VERSION}: exact constituency code and boundary-set match; party differences only for identical labels present in both sources; no imputation.</p>
       <div className="discovery-actions">
         <button type="button" className="secondary-action" onClick={exportCsv}>Download sourced dossier CSV</button>
-        <button type="button" className="secondary-action" onClick={copyReplayLink}>Copy pinned seat replay link</button>
+        {!privateMode && <button type="button" className="secondary-action" onClick={copyReplayLink}>Copy pinned seat replay link</button>}
       </div>
       {message && <p className="note" role="status">{message}</p>}
       <button type="button" className="primary-action" onClick={onOpenCompare}>Open Compare with this seat selected</button>

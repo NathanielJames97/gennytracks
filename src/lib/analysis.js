@@ -67,11 +67,11 @@ function mix(a, b, f) {
 // Sequential ramp: pale -> saturated, single hue family. Used where a value's
 // magnitude is the point (turnout, vote share).
 const SEQUENTIAL = ramp([
-  [0, '#0d1b2a'],
-  [0.35, '#1b4965'],
-  [0.65, '#2a7f9e'],
-  [0.85, '#5cc8d7'],
-  [1, '#c9f2f7'],
+  [0, '#ddeee8'],
+  [0.35, '#88ccc0'],
+  [0.65, '#3394a1'],
+  [0.85, '#245d87'],
+  [1, '#192b55'],
 ]);
 
 // For majorities we want close races to read as alarming, so the ramp runs from
@@ -89,16 +89,16 @@ const MARGIN = ramp([
 // "who held this seat before" is a category rather than a magnitude.
 
 /** Neutral fill for seats missing the metric a mode needs. */
-export const NO_DATA = '#3a3f4b';
+export const NO_DATA = '#979ba2';
 
 /** Seats the incumbent won again: no movement, so they read as neutral. */
-export const HELD = '#5c6270';
+export const HELD = '#d4dce2';
 
 export const MAP_MODES = [
-  { id: 'winner', label: 'Winner', hint: 'Party that won the seat' },
-  { id: 'share', label: 'Vote share', hint: 'Winning candidate’s share of the vote' },
-  { id: 'swing', label: 'Swing', hint: 'Which party took each seat from whom' },
-  { id: 'majority', label: 'Margin', hint: 'Closest races first' },
+  { id: 'winner', label: 'Winning party', hint: 'Party that won the seat' },
+  { id: 'share', label: 'Winning share', hint: 'Winning candidate’s share of the vote' },
+  { id: 'swing', label: 'Gains and holds', hint: 'Which party took each seat from whom' },
+  { id: 'majority', label: 'Majority', hint: 'Closest races first' },
   { id: 'turnout', label: 'Turnout', hint: 'Votes cast as a share of the electorate' },
 ];
 

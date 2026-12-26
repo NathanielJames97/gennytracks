@@ -1,4 +1,4 @@
-# Genny Tracks
+# GennyTracks
 
 An interactive history of UK general elections by place. Explore declared
 results from **2001, 2010, 2015, 2017, 2019 and 2024**, move between boundary
@@ -10,9 +10,9 @@ The 2019 notional result on 2024 boundaries provides a same-geography bridge to
 the declared 2024 result. It is a published model of party totals, not a second
 set of declared constituency results.
 
-Built with React 18, Vite and **react-leaflet 4**. OpenStreetMap tiles load at
-runtime; map boundaries and election results are generated from the committed
-source data. Node.js must be **^22.12.0**, **^24.0.0**, or **>=26.0.0** for the
+Built with React 18, Vite and **react-leaflet 4**. Natural Earth supplies local
+geographic context. Street tiles from OpenStreetMap are optional. Constituency
+boundaries and results are generated from the committed source data. Node.js must be **^22.12.0**, **^24.0.0**, or **>=26.0.0** for the
 Vite and Vitest toolchain.
 
 ## Explore
@@ -26,20 +26,13 @@ The election selector offers seven election views:
 | 2019 notional · 2024 boundaries | 2024 boundaries | Published notional party totals, modelled for the 2024 seats |
 | 2024 | 2024 boundaries | Declared election results |
 
-Map shading includes winner, winning vote share, swing, margin and turnout
-where the source provides those fields. The 2001 result has party-group totals
-but no candidate-level totals or winning margins. The election boundaries and
-results cover the UK; Ireland is included in the basemap view for geographic
-context. The main and comparison maps share a UK-and-Ireland extent, which
-limits panning and basemap tile requests to that region.
-The side panel adds national summaries with selectable regional filtering,
-Census 2021 context for 2024, same-seat party-share and turnout history with
-boundary-overlap navigation, election comparisons with synchronized maps,
-scenario, polling and backtest workspaces, and a searchable seat list. The
-selected view, year, seat and filters can be copied as a URL; election and
-scenario results can be exported as CSV. Comparison views also download a
-citation-ready PNG with both boundary maps, coverage counts and the complete
-filtered seat list, or area party totals when boundaries differ.
+**Explore** starts with a countable parliament, a party breakdown and the
+constituency map. Search for a seat, code or candidate, set a margin limit and
+switch to the table. The map, results, table and CSV use the same selection.
+Try searching for **Hull** in 2024. Three seats match. A maximum majority of
+9,000 votes leaves two. Open Hull East to inspect Karl Turner’s declaration,
+candidate votes, history, census context and source notes. The 2001 return
+has grouped totals only. Unavailable measures are left blank.
 
 The **Election Lab** adds a frozen 2024 declared-results view, a fixed-vote
 regional list D'Hondt counterfactual, and a same-boundary comparison with the
@@ -61,39 +54,68 @@ Constituency history exposes official population, residential and land-area
 overlap links between the 2010 and 2024 boundary sets. Links back to 2001 are
 not available yet. The existing links describe territory, not vote movement.
 
-## Simple and Advanced modes
+## Research workflows
 
-New visitors start in **Simple**, a compact map-first experience for choosing
-an election, finding a constituency, checking its headline result and history,
-and comparing election totals. Every analysis tool is also available from the
-**More tools** drawer. The map's **Colour by** selector includes all available
-map measures. Dense tables, methods, filters and source notes open from labelled
-details controls, and the **More** menu keeps link-copy and export actions close
-at hand. **Advanced** shows the full workspace directly. The app remembers the
-chosen mode in this browser, and shared links retain their view in either mode.
+- **Compare** links elections or a shortlist of two to five places. Check
+  whether the boundary sets match before drawing conclusions about a seat.
+- **Analysis** brings together census profiles, comparisons of measures, polling,
+  the scenario builder, Election Lab and backtests. **Teaching** contains guided
+  exercises. **Sources** explains the coverage and provenance of the archive.
+- **Saved research** reopens work. Device saves belong to the current browser
+  profile. Clearing site data removes them and anyone using the same profile
+  can see them. Use an entitled account for private server saves. Review
+  draft fields and exported files before circulating them. A link shares
+  reproducible public settings and excludes private notes.
+
+See the [research workspace checks](docs/research-workspace-playtest.md)
+and the [pilot priorities](docs/moonshot-roadmap.md#licensed-pilot).
 
 ## Quick start
 
+Use Node 24 (tested on 24.22.3). The historical inputs are committed.
+A normal launch does not need Python or a database.
+
 ~~~bash
-npm install
-python scripts/export-historical-results.py  # regenerate the normalized history input
-npm run build:data                           # generate public/data and public/photos
-npm start                                    # Vite dev server at http://localhost:5173
+npm ci
+npm run build
+npm start                   # http://localhost:5173/
 ~~~
 
-The Vite build uses relative asset paths, so the generated **dist/** directory
-can be hosted at a site root or beneath a project subpath. The data generator
-writes to **public/data/** and **public/photos/**; Vite copies those files into
-**dist/** during production build.
+For a production preview use `npm run preview` after building. The generated
+`dist/` runs at the domain root or a project subpath. Vite serves the public
+atlas. Account routes require Pages Functions and D1.
+
+~~~bash
+npm test
+npm run validate:data
+npm run validate:research-release
+npm run validate:lab-release
+# Optional browser testing and brand generation dependencies
+npm install --no-save --package-lock=false playwright
+npx playwright install chromium
+npm run test:browser
+~~~
+
+The browser suite runs the built atlas at both paths and then exercises
+invitation, account access, private saves and revocation using the Pages
+handlers and a disposable local SQLite database. To test the public journey
+on a deployment without writing to its database, run
+`GENNY_SMOKE_ORIGIN=https://gennytracks.pages.dev node scripts/smoke-comparison.mjs`.
 
 ## Deployment
 
-The live site is hosted on [Cloudflare Pages](https://gennytracks.pages.dev/).
-The Pages project is connected to the GitHub **main** branch and builds with
-`npm run build`, publishing **dist/**. Each push to **main** triggers a
-production deployment; preview branches use Cloudflare preview deployments.
-Generated election files are rebuilt from the committed source inputs during
-each deployment. No application server or database is required.
+[Cloudflare Pages](https://gennytracks.pages.dev/) builds the GitHub
+`main` branch with `npm run build` and publishes `dist/`. Branch pushes
+produce previews. Verify the preview first, then repeat the public checks
+on the live domain. If needed, use the previous successful production
+deployment in the Pages **Deployments** tab to roll back the application.
+Data stored in D1 has a separate lifecycle. The legacy GitHub Pages deploy
+script is unrelated to the live release.
+
+Public browsing and exports work from static files. Account features use
+Pages Functions, the `DB` binding and server-side grants. Keep preview and
+production databases separate. See [access setup](docs/access-control-beta.md).
+This release does not enable purchases or charge users.
 
 ## Scripts
 
@@ -108,6 +130,7 @@ each deployment. No application server or database is required.
 | python scripts/export-2001-results.py | Refresh normalized 2001 results from the local historical workbook mirror |
 | python scripts/export-historical-results.py | Export 2010–2019 and notional 2019 results from Parliament's database |
 | npm test | Run the Vitest and React Testing Library suite |
+| npm run test:browser | Check the built site and a local account lifecycle in Chromium |
 | npm run test:watch | Run Vitest in watch mode |
 | npm run preview | Preview the production build locally |
 | npm run deploy | Publish dist/ to the legacy GitHub Pages gh-pages branch |
@@ -164,22 +187,12 @@ area snapshots, not historical electorate data.
 
 ## Share previews and installable app
 
-The site is installable as a PWA (relative `start_url`, so it works from a
-site root or a project subpath) and every page carries Open Graph and Twitter
-card tags pointing at the committed `public/og-card.png`. The card shows the
-wordmark beside a dot map of all 650 constituencies coloured by the declared
-2024 winners. Regenerate the icon PNGs and the card after a brand or data
-change with `npm run brand:assets` — the generator is pure Node
-(`scripts/generate-brand-assets.mjs` plus `scripts/lib/png.mjs`) and prints a
-SHA-256 fingerprint per file. See
-[the implementation record](docs/brand-and-polling-refresh.md) for validation
-evidence and the polling refresh pipeline.
-
-The OG tags hard-code the GitHub Pages canonical URL
-(`https://nathanieljames97.github.io/gennytracks/`). Update both meta URLs in
-`index.html` if the site moves to a custom domain. Per-view share cards (one
-image per shared seat or comparison) need a server-side rewrite for crawlers;
-a static site shares one site-level card.
+The manifest uses a relative start URL. The site-level social card uses the
+650 constituency polygons coloured by 2024 winner. Regenerate the icons and
+card with `npm run brand:assets` after building the data and installing
+Playwright and Chromium as above. The generator uses the local parliament mark
+and Public Sans. Update the canonical and social URLs in `index.html` if
+moving away from https://gennytracks.pages.dev/.
 
 ## Attribution
 
@@ -199,7 +212,7 @@ vary by image. Basemap tiles are © OpenStreetMap contributors.
 
 ### Scenario, polling and backtest workspaces
 
-Open **Scenario** to edit the complete 2024 party-share vector for Great
+Open **Scenario builder** to edit the complete 2024 party-share vector for Great
 Britain, Northern Ireland or the UK. The table compares requested and achieved
 shares, seats and gains or losses; the seat list supports close-margin search,
 region filters, candidate inspection, saved comparisons and support-transfer
@@ -228,7 +241,7 @@ new provider rows for human verification (see [data provenance](docs/data-proven
 Compatible GB observations can populate the
 scenario inputs with completion assumptions recorded.
 
-Open **Backtest** to compare both allocation methods across four
+Open **Backtests** to compare both allocation methods across four
 same-boundary election pairs and to run fixed-date Ipsos final polls for 2015,
 2017, 2019 and 2024. Allocation-only tests use eventual vote shares and include
 hindsight. Poll-to-seat tests use one poll snapshot per election, all from one
@@ -241,25 +254,14 @@ for the current checkout state and next modelling decisions.
 
 ### Comparison workspace
 
-Open **Compare**, choose the baseline election and select an area. The picker
-labels boundary compatibility and can show only elections on the selected
-boundary set. Party totals
-show selected election minus baseline; vote shares use total valid votes in that
-area. On matching boundaries, search by seat or either party, include unchanged
-winners, order by margin or turnout movement, and browse every match. Both maps
-highlight the same selection. **Copy link** preserves these controls; **Export
-comparison** downloads the filtered matched seats with source and boundary
-metadata. Different boundary sets export area party totals instead.
+Open **Compare** and choose the elections and area. On matching geography,
+inspect winner changes and margin or turnout movements. Linked maps and
+the table reflect the same selection. Vote shares use all valid votes in
+the area. Download the filtered seat data or a PNG. Different boundary sets
+support area totals only. A change of boundaries prevents a direct seat match.
 
-On a matching boundary set, open the detailed controls and choose two to five
-constituencies to build a newsroom story. The export includes a question,
-caption, chart alternative text, selected-place CSV, source/licence notes,
-dated national polling context and the replay URL. Scenario-result and Hull
-case seats can be added to this same comparison. Draft text stays in the page
-until download; it is not a private server-side project. See the [research
-workspace playtest and status](docs/research-workspace-playtest.md) for exact
-manual checks and remaining setup.
-
-See [the comparison overhaul plan](docs/comparison-overhaul.md) for validation
-and the next priorities. Run `node scripts/smoke-comparison.mjs` after a build
-with Playwright available to repeat the local production-browser checks.
+Select two to five constituencies to write a briefing. Inspect the evidence,
+add a research question, save a draft and download the briefing with its
+sources. The draft and save notes stay out of the public link. The briefing
+file contains the authored text you choose to publish. Check your work
+before sharing it.

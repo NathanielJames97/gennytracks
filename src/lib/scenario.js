@@ -15,6 +15,16 @@ const PARTY_COLOURS = {
   'Ulster Unionist': '#48A5EE', 'Traditional Unionist Voice': '#0C3A6A',
 };
 
+// Both the full projection and the calibration pass use these rules. Keep the
+// multiplication order stable for replay of existing candidate-level pins.
+export function adjustedTargetShare(baseline, eligible, delta) {
+  return eligible && baseline < 1 ? Math.max(0, Math.min(1, baseline + delta)) : baseline;
+}
+
+export function candidateTargetShare(share, votes, targetVotes, targetCount) {
+  return targetVotes > 0 ? share * votes / targetVotes : share / targetCount;
+}
+
 export function simulateUniformSwing(seats, targetParty, swingPoints) {
   const rawDelta = Number(swingPoints) / 100;
   const delta = Number.isFinite(rawDelta) ? rawDelta : 0;
@@ -87,9 +97,7 @@ export function simulateUniformSwing(seats, targetParty, swingPoints) {
     // An absent party has no declared local candidate to receive or lose support.
     // Its absence therefore leaves the local result unchanged.
     const otherShare = 1 - baselineTarget;
-    const targetShare = targetEligible && otherShare > 0
-      ? Math.max(0, Math.min(1, baselineTarget + delta))
-      : baselineTarget;
+    const targetShare = adjustedTargetShare(baselineTarget, targetEligible, delta);
     const scaleOthers = otherShare > 0 ? (1 - targetShare) / otherShare : 0;
     const targetCount = eligibleRows.length;
     const targetVotes = eligibleRows.reduce((sum, row) => sum + row.votes, 0);
@@ -100,7 +108,7 @@ export function simulateUniformSwing(seats, targetParty, swingPoints) {
       else if (row.party === target) {
         // Preserve same-party candidate proportions; if all have zero votes,
         // split an explicitly eligible change evenly among those candidates.
-        share = targetVotes > 0 ? targetShare * row.votes / targetVotes : targetShare / targetCount;
+        share = candidateTargetShare(targetShare, row.votes, targetVotes, targetCount);
       } else share = baseShares[index] * scaleOthers;
       return { ...row, share };
     }).sort((a, b) => b.share - a.share || a.sourceIndex - b.sourceIndex);

@@ -15,7 +15,7 @@ describe('immutable research release manifest', () => {
     expect(first.files.map((item) => item.path)).toEqual(['a.json', 'b.json']);
     expect(first.contentHash).toMatch(/^[a-f0-9]{64}$/);
     expect(first.releaseId).toBe(`gtr-${first.contentHash.slice(0, 20)}`);
-    expect(first.methods.discovery).toBe('release-seeded-discovery-v1');
+    expect(first.methods.discovery).toBe('release-seeded-national-discovery-v2');
   });
 
   test('any input, catalogue or method change produces a different release', () => {

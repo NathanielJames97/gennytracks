@@ -30,9 +30,10 @@ function winnerGapShare(seat) {
 
 function scoreProjection(baseSeats, targetSeats, projection, { geography = 'GB' } = {}) {
   const actualById = new Map(eligibleSeats(targetSeats, geography).map((seat) => [seat.id, seat]));
+  const projectedById = new Map(projection.map((seat) => [seat.id, seat]));
   const pairs = eligibleSeats(baseSeats, geography)
     .filter((seat) => actualById.has(seat.id))
-    .map((base) => ({ projected: projection.find((seat) => seat.id === base.id), actual: actualById.get(base.id) }))
+    .map((base) => ({ projected: projectedById.get(base.id), actual: actualById.get(base.id) }))
     .filter((pair) => pair.projected);
   const parties = new Set();
   pairs.forEach(({ actual, projected }) => {
@@ -44,6 +45,7 @@ function scoreProjection(baseSeats, targetSeats, projection, { geography = 'GB' 
   let shareObservations = 0;
   const targetCounts = new Map();
   const projectedCounts = new Map();
+  const seatChecks = [];
   let winnersCorrect = 0;
   let closeSeats = 0;
   let closeWinnersCorrect = 0;
@@ -62,6 +64,7 @@ function scoreProjection(baseSeats, targetSeats, projection, { geography = 'GB' 
     targetCounts.set(actualParty, (targetCounts.get(actualParty) || 0) + 1);
     projectedCounts.set(predictedParty, (projectedCounts.get(predictedParty) || 0) + 1);
     const gap = winnerGapShare(actual);
+    seatChecks.push({ id: actual.id, name: actual.name, predictedParty, actualParty, gap, correct: actualParty === predictedParty });
     if (gap !== null && gap <= 0.05) {
       closeSeats += 1;
       if (actualParty === predictedParty) closeWinnersCorrect += 1;
@@ -70,6 +73,7 @@ function scoreProjection(baseSeats, targetSeats, projection, { geography = 'GB' 
   const seatErrors = partyList.map((party) => Math.abs((projectedCounts.get(party) || 0) - (targetCounts.get(party) || 0)));
   return {
     matchedSeats: pairs.length,
+    seatChecks,
     parties: partyList.length,
     winnerAccuracy: pairs.length ? winnersCorrect / pairs.length : null,
     winnerCorrect: winnersCorrect,

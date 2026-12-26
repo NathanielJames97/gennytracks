@@ -11,6 +11,48 @@ Keep the product static-hostable for the foreseeable future. Election snapshots,
 boundary sets and provenance can be built ahead of time and served from a CDN;
 there is no need to add a database service just to browse published results.
 
+## Licensed pilot
+
+**Release plan, 26 December 2026.** The public atlas is the demonstration.
+The first offer to test is a private research workspace for teams who need
+to return to a question and explain the result to someone else. Validate
+demand and rights before investing in checkout. These are proposed targets.
+
+| When | Who leads | Work and decision |
+| --- | --- | --- |
+| Release day | Engineering | Match production to the approved preview. Check the public search, a comparison, a download, signed-out access and mobile. Keep the previous successful deployment available. |
+| First 48 hours | Product and engineering | Triage reports of wrong results, broken links and inaccessible controls first. Rehearse invitation, save, sign-out, expiry and revocation on isolated staging. Confirm backups and recovery before inviting real users. |
+| First week | Research lead | Observe six people, two from each audience below. Record task times, where help was needed, and whether the conclusion and citation are defensible. Use consented notes and avoid real confidential work. |
+| In parallel | Data and commercial leads | Record reuse terms and attribution for each dataset, basemap, poll series, image and extract. Resolve unclear commercial rights or omit that material from the paid offer. Check staged poll rows against the original releases before updating the snapshot. |
+| Week two | Product and engineering | Address the top two observed blockers. Agree who owns a team project, who can read or export it, what happens when access expires and how data can be retrieved or deleted. Document privacy, retention, support and incident handling. |
+| Weeks three and four | Commercial lead | Test time-limited, manually granted pilots with named buyers. Compare annual team and academic licences against the buyer’s current process and budget. Ask for a written pilot commitment and a renewal criterion before adding billing. |
+
+### What a successful pilot looks like
+
+- **Newsrooms and researchers** can find Hull East, verify the candidate
+  result and create a cited two-place briefing. Check that private notes
+  are absent from the link and the downloaded briefing.
+- **Public affairs teams** can filter the 2024 seats to a shortlist, explain
+  the majority threshold, export those rows and reopen the same selection.
+- **Lecturers and students** can compare declared 2019 to 2024, explain why a
+  seat match is unavailable, switch to notional 2019, then reproduce a lesson.
+
+Aim for five of six participants to complete their task unaided in five minutes
+and all six to identify the source and boundary limitations correctly. Treat
+any data or privacy error as a blocker. Seek two organisations willing to
+test a priced pilot. If they decline, document what their current tools do
+better before expanding the feature set.
+
+### Scope of a licence
+
+Current files, results and public exports are accessible to everyone. The
+existing account grant protects private work. It does not restrict downloads
+of public files. Keep sensitive features behind server-side checks. If buyers
+value collaboration, prioritise named team access, revision history, saved
+cohort comparisons and print-ready briefings. If buyers need exclusive data,
+establish rights and a separately authorised delivery service first. Confirm
+seat counts, invoicing terms and support obligations before promising them.
+
 ## Shipped foundation
 
 The first expansion makes the existing 2024 map a multi-election atlas:

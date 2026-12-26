@@ -1,0 +1,134 @@
+.scenario-lab .note { color: var(--muted); font-size: 14px; background: none; padding: 0; }
+.scenario-lab .scenario-options { align-items: center; }
+.scenario-options .scenario-method-control { flex-grow: 1.4; flex-basis: 275px; }
+.scenario-options p { flex: 1.7 1 340px; border-left: 1px solid var(--line); padding-left: 20px !important; }
+.scenario-lab .row { flex-wrap: wrap; gap: 12px; }
+.scenario-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 18px; }
+.scenario-lab summary { font-weight: 650; }
+.scenario-lab > details.paper { padding-block: 6px; }
+.scenario-lab > details.paper[open] { padding-bottom: var(--space); }
+.scenario-lab details p, .scenario-lab .paper > :is(p, .row) + :is(p, .row) { margin-top: 10px; }
+.scenario-lab .section-line { margin-bottom: 8px; }
+.scenario-lab .note button.link { margin: 0; display: inline; padding: 0; min-height: 0; }
+.scenario-shares { width: 100%; border-spacing: 0; margin-top: 12px; font-size: 14px; }
+.scenario-shares :is(th, td) { padding: 4px 6px; text-align: right; border-bottom: 1px solid var(--line-soft); }
+.scenario-shares th:first-child { padding-left: 0; text-align: left; }
+.scenario-shares tr > :last-child { padding-right: 0; }
+.scenario-shares thead th { font-size: 13px; font-weight: 590; color: var(--muted); padding-block: 9px; border-color: var(--line); }
+.scenario-shares tbody th { font-weight: 540; }
+.scenario-shares tbody :is(th, td) { height: 50px; }
+.scenario-shares tbody th span, .scenario-seat-list span:has(.party-dot) { display: inline-flex; align-items: center; gap: 10px; }
+.scenario-shares tbody tr.adjusted .share-input-wrap input { border-color: var(--accent-line); background-color: var(--accent-dim); color: var(--accent-strong); font-weight: 660; }
+.share-input-wrap { position: relative; display: inline-flex; align-items: center; }
+.share-input-wrap span { position: absolute; right: 9px; color: var(--muted); font-size: 13px; pointer-events: none; }
+.share-input-wrap input[type="number"] { appearance: textfield; width: 88px; height: 37px; min-height: 37px; padding: 5px 27px 5px 5px; text-align: right; }
+.share-input-wrap input::-webkit-inner-spin-button, .share-input-wrap input::-webkit-outer-spin-button { appearance: none; margin: 0; }
+.shares-total { margin-top: 12px; font-weight: 600; }
+.shares-total > span { margin-left: auto; }
+.scenario-lab .invalid, .projected-bars .loss { color: var(--danger); }
+.scenario-lab .valid, .projected-bars .gain { color: var(--ok-text); }
+.balance-shares { padding: 14px 16px; border-radius: var(--radius-m); background: var(--warn-dim, #fff8ea); color: var(--warn-text); margin: 15px 0; }
+.balance-shares .row { align-items: end; margin-top: 8px; }
+.balance-shares label { display: grid; gap: 5px; }
+.try-scenario.btn { white-space: normal; width: 100%; margin-top: 12px; color: var(--accent); }
+.seat-projection .note:has(.marker-key) { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; justify-content: space-between; }
+.projected-bars td { color: var(--muted); }
+.projected-bars strong { color: var(--text); font-size: 16px; }
+.projected-bars td:last-child { font-weight: 620; }
+.scenario-bars { width: 34%; }
+.scenario-bars > div { height: 11px; border-radius: 2px; position: relative; background: var(--panel-3); }
+.scenario-bars > div div { height: 100%; border-radius: 2px; }
+.scenario-bars i, .marker-key::before { display: inline-block; width: 2px; height: 19px; top: -4px; position: absolute; background: var(--text); box-shadow: 0 0 0 1px #fff; }
+.marker-key { font-size: 12px; }
+.marker-key::before { content: ''; height: 14px; position: static; margin-right: 6px; vertical-align: text-bottom; }
+.seat-projection .seat-projection-actions { margin: 20px 0 14px; }
+.seat-projection > p:last-child { font-size: 13px; }
+.scenario-lab .scenario-method p { color: var(--muted); max-width: 99ch; }
+.scenario-method a { overflow-wrap: anywhere; }
+.scenario-lab .paper h2 + p, .scenario-lab .paper h3 + p, .scenario-lab .paper h4 + p { margin-top: 9px; }
+.scenario-lab .paper > :is(h3, h4):not(:first-child) { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--line); }
+.scenario-seat-filters, .sensitivity-controls, .scenario-run-pickers, .scenario-sweep-controls, .election-night-controls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin: 15px 0; align-items: end; }
+.scenario-seat-filters { grid-template-columns: minmax(220px, 2fr) repeat(2, minmax(135px, 1fr)); }
+.scenario-lab :is(.scenario-seat-filters, .sensitivity-controls, .scenario-run-toolbar, .scenario-sweep-controls, .scenario-run-pickers, .election-night-controls) label,
+.scenario-lab .scenario-control { display: grid; gap: 6px; }
+.scenario-control { margin-block: 15px; }
+.scenario-seat-list { list-style: none; padding: 0; margin: 14px 0; }
+.scenario-seat-list button { width: 100%; display: grid; text-align: left; align-items: center; grid-template-columns: 1.4fr 1fr auto 1fr 1.3fr auto; gap: 16px; padding: 14px 6px; border-top: 1px solid var(--line-soft); }
+.scenario-seat-list button:hover { background: var(--panel-2); }
+.scenario-seat-list strong { color: var(--accent); }
+.scenario-seat-list small, .scenario-run-list small { display: block; margin-top: 4px; font-size: 13px; color: var(--muted); font-weight: 470; }
+.scenario-seat-list svg { color: var(--muted); }
+.scenario-lab .sensitivity-controls { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); }
+.sensitivity-controls > :is(svg, span) { margin-bottom: 11px; }
+.scenario-lab input[type="range"] { width: 100%; padding: 0; min-height: 34px; }
+.sensitivity-chart { width: min(100%, 510px); display: block; margin: 10px auto; }
+.sensitivity-chart path { stroke: var(--accent); fill: none; stroke-width: 1.6; }
+.sensitivity-chart circle { fill: var(--accent); }
+.sensitivity-chart text { fill: var(--text); font: 9px var(--font); }
+.sensitivity-chart line { stroke: var(--line); }
+.scenario-lab .compare-table-wrap { margin: 14px 0; }
+.scenario-lab caption:not(.sr-only) { padding: 6px 0 12px; font-size: 15px; font-weight: 600; text-align: left; }
+.override-list, .scenario-save-row, .scenario-run-toolbar, .call-hold-actions, .scenario-run-list li { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; margin: 15px 0; }
+.scenario-run-toolbar { align-items: flex-end; }
+.scenario-save-row > span, .scenario-run-toolbar label, .scenario-run-list li > span { flex: 1 1 230px; }
+.scenario-run-list { list-style: none; padding: 0; }
+.scenario-run-list li { padding: 10px 0; margin: 0; border-top: 1px solid var(--line-soft); }
+.scenario-lab .scenario-run-workspace details { border-top: 1px solid var(--line); margin-top: 16px; padding-top: 6px; }
+.scenario-lab .scenario-model-error { margin: 12px 0; color: var(--danger); }
+.election-night-lab fieldset { margin: 0; }
+.election-night-lab legend { font-size: 17px; font-weight: 650; padding-top: 14px; }
+.election-night-lab .election-night-toggle { display: inline-flex; align-items: center; gap: 10px; font-size: 15px; margin-bottom: 10px; }
+.election-night-lab :is(.election-night-call, .election-night-effect) { padding: 18px; background: var(--panel-2); border-radius: var(--radius-m); margin-top: 12px; }
+.election-night-lab .secondary-action, .election-night-lab .primary-action { margin: 12px 12px 0 0; }
+.election-night-lab .election-night-composition { grid-column: 1/-1; }
+@media(max-width: 1020px) {
+  .scenario-options p { border: 0; padding: 0 !important; flex-basis: 100%; }
+  .scenario-columns { gap: 12px; }
+  .scenario-shares { font-size: 13px; }
+  .scenario-shares :is(th, td) { padding-inline: 4px; }
+  .scenario-shares .share-input-wrap input { width: 77px; }
+  .scenario-shares tbody th span { gap: 6px; }
+}
+@media(max-width: 870px) {
+  .scenario-columns { grid-template-columns: minmax(0, 1fr); }
+  .scenario-seat-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .scenario-seat-filters label:first-child { grid-column: 1/-1; }
+  .scenario-seat-list button { grid-template-columns: max-content auto 1fr auto; gap: 6px 10px; }
+  .scenario-seat-list strong, .scenario-seat-list span:last-of-type { grid-column: 1/4; }
+  .scenario-seat-list svg:last-child { grid-column: 4; grid-row: 1/4; }
+}
+@media(max-width: 640px) {
+  .scenario-lab .scenario-options { grid-template-columns: minmax(0, 1fr); }
+  .scenario-shares thead th { font-size: 12px; }
+  .scenario-lab .note { font-size: 13px; }
+  .scenario-lab .paper h2 { font-size: 18px; }
+  .election-night-controls { grid-template-columns: minmax(0, 1fr); }
+  .scenario-lab .sensitivity-controls { gap: 8px; }
+  .scenario-seat-list button { grid-template-columns: 1fr auto 1fr auto; font-size: 13px; }
+  .scenario-seat-list span:has(.party-dot) { gap: 5px; }
+  .scenario-seat-list small { font-size: 12px; }
+  .scenario-lab .election-night-card { padding-top: 12px; }
+  .scenario-lab .scenario-control, .scenario-lab .btn { white-space: normal; }
+  .scenario-lab .share-input-wrap input[type="number"] { min-height: 40px; font-size: 16px; width: 73px; padding-right: 19px; }
+  .scenario-lab .share-input-wrap span { font-size: 12px; right: 5px; }
+}
+@media(max-width: 440px) {
+  .scenario-shares :is(th, td) { padding-inline: 2px; }
+  .scenario-shares tbody th span { gap: 4px; }
+  .scenario-lab .party-dot { width: 8px; height: 8px; }
+  .scenario-lab .paper { padding-inline: 13px; }
+  .scenario-shares :is(td, th) { overflow-wrap: anywhere; }
+  .scenario-shares tbody th { font-size: 12px; }
+  .scenario-shares tbody th:first-child { width: 32%; }
+  .scenario-shares:not(.projected-bars) tbody th .party-dot { display: none; }
+  .scenario-lab .try-scenario { font-size: 13px; }
+  .scenario-shares { table-layout: fixed; }
+  .scenario-shares:not(.projected-bars) th:nth-child(1) { width: auto; }
+  .scenario-shares:not(.projected-bars) th:nth-child(2) { width: 18%; }
+  .scenario-shares:not(.projected-bars) th:nth-child(3) { width: 78px; }
+  .scenario-shares:not(.projected-bars) th:nth-child(4) { width: 64px; }
+  .projected-bars th:first-child { width: 32%; }
+  .projected-bars th:nth-child(2), .projected-bars th:nth-child(4) { width: 40px; }
+  .projected-bars .scenario-bars { width: auto; }
+  .projected-bars th:last-child { width: 52px; }
+}
