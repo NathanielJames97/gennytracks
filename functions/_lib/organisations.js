@@ -149,6 +149,19 @@ export async function changeMember(db,{orgId,subject,role,actor}){
   if(!changes[0]?.meta?.changes)throw new RangeError('member_not_changed');
 }
 export function orgError(e){
-  if(e instanceof RangeError)return json({error:e.message},['version_conflict','seat_limit_or_invite_invalid','member_not_changed','project_limit','active_invitation_exists','billing_account_already_assigned'].includes(e.message)?409:e.message.endsWith('not_found')?404:400);
+  if(e instanceof RangeError)return json({error:e.message},['version_conflict','seat_limit_or_invite_invalid','member_not_changed','project_limit','seat_limit_below_members','active_invitation_exists','billing_account_already_assigned'].includes(e.message)?409:e.message.endsWith('not_found')?404:400);
   return json({error:'organisation_service_unavailable'},503);
+}
+export async function editOrganisation(db,{id,seatLimit,status,pilotExpiresAt,actor}){
+  const now=nowSeconds();
+  if(typeof id!=='string'||!id||!Number.isInteger(seatLimit)||seatLimit<1||seatLimit>200||!['active','paused'].includes(status)
+    ||(pilotExpiresAt!==null&&(!Number.isInteger(pilotExpiresAt)||pilotExpiresAt<=now||pilotExpiresAt>now+90*86400)))throw new RangeError('invalid_organisation');
+  const result=await db.batch([
+    db.prepare(`UPDATE organisations SET seat_limit=?1,status=?2,pilot_expires_at=?3
+      WHERE id=?4 AND (SELECT COUNT(*) FROM organisation_members WHERE org_id=?4)<=?1`).bind(seatLimit,status,pilotExpiresAt,id),
+    db.prepare(`INSERT INTO organisation_audit(org_id,actor_sub,action,target,created_at)
+      SELECT ?1,?2,'licence_updated',?3,?4 WHERE changes()>0`).bind(id,actor,JSON.stringify({seatLimit,status,pilotExpiresAt}),now),
+  ]);
+  if(!result[0]?.meta?.changes)throw new RangeError('seat_limit_below_members');
+  return {ok:true,id,seatLimit,status,pilotExpiresAt};
 }

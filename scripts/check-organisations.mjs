@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { newAccountDatabase, SQLiteD1 } from './test-support/sqlite-d1.mjs';
 import { sha256Hex } from '../functions/_lib/access.js';
 import { featureAccess } from '../functions/_lib/billing-access.js';
-import { onRequestPost as createOrg } from '../functions/api/admin/organisations.js';
+import { onRequestPost as createOrg,onRequestPatch as editOrg } from '../functions/api/admin/organisations.js';
 import { onRequestGet as memberships } from '../functions/api/organisations/index.js';
 import { onRequestPost as accept } from '../functions/api/organisations/accept.js';
 import { onRequestGet as roster,onRequestPost as invite,onRequestPatch as member } from '../functions/api/organisations/[org]/members.js';
@@ -37,6 +37,12 @@ for(const who of ['editor','viewer']){
 const fourth=await call(invite,'admin','POST',{email:'outsider@example.test',role:'editor'},params);
 assert.equal((await call(accept,'outsider','POST',{token:fourth.data.token})).status,409);
 assert.equal((await call(roster,'admin','GET',undefined,params)).data.members.length,3);
+assert.equal((await call(editOrg,'editor','PATCH',{id:org,seatLimit:4,status:'active',pilotExpiresAt:now+86400})).status,403);
+assert.equal((await call(editOrg,'owner','PATCH',{id:org,seatLimit:2,status:'active',pilotExpiresAt:now+86400})).status,409);
+assert.equal((await call(editOrg,'owner','PATCH',{id:org,seatLimit:3,status:'paused',pilotExpiresAt:now+86400})).status,200);
+assert.equal((await call(list,'editor','GET',undefined,params)).status,403);
+assert.equal((await call(editOrg,'owner','PATCH',{id:org,seatLimit:3,status:'active',pilotExpiresAt:now+86400})).status,200);
+
 assert.equal((await call(roster,'editor','GET',undefined,params)).status,403);
 const release=JSON.parse(readFileSync(new URL('../dist/data/research-release.json',import.meta.url)));
 const state={view:'compare',election:'2024',compare:'2019-notional-2024',compareView:'seats',compareSeats:[],dataRelease:release.releaseId,dataHash:release.contentHash,methodVersion:'same-boundary-comparison-v1',note:'Shared nationwide election comparison'};

@@ -1,4 +1,4 @@
-import { featureAccess } from './billing-access.js';
+import { featureAccess,billingEnabled } from './billing-access.js';
 export const SESSION_COOKIE = 'gt_session';
 export const OAUTH_STATE_COOKIE = 'gt_oauth_state';
 export const SESSION_SECONDS = 8 * 60 * 60;
@@ -93,6 +93,7 @@ export async function requirePilotAccess(request, env) {
   `).bind(auth.session.subject, now).first();
   if (!grant) {
     try {
+      if (billingEnabled(request,env)&&['password','passkey'].includes(auth.session.auth_method)&&await isOwnerSubject(env.DB,auth.session.subject))return {...auth,grant:{source:'owner'}};
       if (await featureAccess(request, env, auth.session.subject, 'privateResearch')) return { ...auth, grant: { source: 'stripe' } };
     } catch { return { response: json({ error: 'billing_unavailable' }, 503) }; }
     return { response: json({ error: 'pilot_access_required' }, 403) };

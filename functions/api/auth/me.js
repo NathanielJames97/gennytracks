@@ -1,5 +1,5 @@
 import { json, requireDatabase, getSession, isOwnerSubject } from '../../_lib/access.js';
-import { billingReady, paidPlan, billingMode, salesOpen } from '../../_lib/billing-access.js';
+import { billingReady, paidPlan, billingMode, salesOpen, billingEnabled } from '../../_lib/billing-access.js';
 import { operationsEnabled } from '../../_lib/billing-operations.js';
 import { orgPreview } from '../../_lib/organisations.js';
 import { signupEnabled } from '../../_lib/signup.js';
@@ -34,6 +34,7 @@ export async function onRequestGet({ request, env }) {
     `).bind(session.subject, now).first();
 
     const isOwner = await isOwnerSubject(env.DB, session.subject);
+    const ownerResearch=isOwner&&['passkey','password'].includes(session.auth_method)&&billingEnabled(request,env);
     const accountKind = await env.DB.prepare(`
       SELECT CASE WHEN EXISTS (SELECT 1 FROM account_passwords WHERE subject = ?1) THEN 'password'
         WHEN account_kind = 'passkey' THEN 'passkey' ELSE 'legacy' END AS kind
@@ -50,7 +51,8 @@ export async function onRequestGet({ request, env }) {
         email: session.email,
         name: session.display_name,
       },
-      pilotAccess: grant
+      billingOperationsEnabled:ownerResearch&&operationsEnabled(request,env),
+      pilotAccess: ownerResearch?{status:'active',source:'owner',expiresAt:null}:grant
         ? { status: 'active', source: grant.source, expiresAt: grant.expires_at }
         : { status: 'none', source: null, expiresAt: null },
     });

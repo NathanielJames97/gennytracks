@@ -1,5 +1,5 @@
 import React,{useEffect,useState} from 'react';
-import { listTeams,teamRequest,createTeamInvite,acceptTeamInvite,teamMessage,adminTeams,createTeam,readJsonResponse } from '../lib/account-api';
+import { listTeams,teamRequest,createTeamInvite,acceptTeamInvite,teamMessage,adminTeams,createTeam,updateTeam,readJsonResponse } from '../lib/account-api';
 import './AccessPortal.css';
 export function useTeamsEnabled(){
   const [enabled,setEnabled]=useState(false);
@@ -38,11 +38,26 @@ export default function TeamsPage({onOpen,onNavigate}){
 }
 export function OwnerTeams(){
   const [rows,setRows]=useState([]),[name,setName]=useState(''),[billingEmail,setEmail]=useState(''),[licenceKind,setKind]=useState('educational'),[seatLimit,setSeats]=useState('5'),[days,setDays]=useState('30'),[error,setError]=useState(''),[busy,setBusy]=useState(false);
-  const load=async()=>setRows((await adminTeams()).organisations);
+  const [billing,setBilling]=useState(null),[selected,setSelected]=useState(null),[editSeats,setEditSeats]=useState(''),[editStatus,setEditStatus]=useState('active'),[editDays,setEditDays]=useState('0'),[prepared,setPrepared]=useState(null);
+  const load=async()=>{const data=await adminTeams();setRows(data.organisations);setBilling(data);};
   useEffect(()=>{load().catch(e=>setError(teamMessage(e)));},[]);
+  const edit=org=>{setSelected(org);setEditSeats(String(org.seatLimit));setEditStatus(org.status);setEditDays(org.pilotExpiresAt?String(Math.max(0,Math.ceil((org.pilotExpiresAt-Date.now()/1000)/86400))):'0');setPrepared(null);};
+  async function change(fn){setBusy(true);setError('');try{await fn();await load();}catch(e){setError(teamMessage(e));}finally{setBusy(false);}}
   return <section className="access-card"><h3>Organisation licences</h3><p>Set up a contracted organisation with an existing account. Pilot grants expire automatically; seat allowance is configurable rather than implied by the annual price.</p><form onSubmit={async e=>{e.preventDefault();setBusy(true);setError('');try{await createTeam({name,billingEmail,licenceKind,seatLimit:Number(seatLimit),pilotExpiresAt:Number(days)?Math.floor(Date.now()/1000)+Number(days)*86400:null});setName('');setEmail('');await load();}catch(x){setError(teamMessage(x));}finally{setBusy(false);}}}>
     <label>Organisation name<input required maxLength={100} value={name} onChange={e=>setName(e.target.value)}/></label><label>Contract admin's registered email<input type="email" required value={billingEmail} onChange={e=>setEmail(e.target.value)}/></label>
     <label>Licence<select value={licenceKind} onChange={e=>setKind(e.target.value)}><option>educational</option><option>commercial</option></select></label>
     <label>Named seats<input type="number" min="1" max="200" required value={seatLimit} onChange={e=>setSeats(e.target.value)}/></label><label>Pilot days (0 = paid licence only)<input type="number" min="0" max="90" required value={days} onChange={e=>setDays(e.target.value)}/></label><button className="btn primary" disabled={busy}>Create organisation</button></form>
-    {error&&<p role="alert">{error}</p>}<ul className="admin-audit-list">{rows.map(r=><li key={r.id}><strong>{r.name}</strong><span>{r.billingEmail} · {r.members}/{r.seatLimit} seats · {r.licenceKind} · {r.status}</span></li>)}</ul></section>;
+    {error&&<p role="alert">{error}</p>}<ul className="admin-audit-list">{rows.map(r=><li key={r.id}><strong>{r.name}</strong><span>{r.billingEmail} · {r.members}/{r.seatLimit} seats · {r.licenceKind} · {r.status}</span><button className="btn" onClick={()=>edit(r)}>Manage licence</button></li>)}</ul>
+  {selected&&<div className="access-card"><h4>Manage {selected.name}</h4>
+    <form onSubmit={e=>{e.preventDefault();if(editStatus==='paused'&&!window.confirm('Pause team access? Saved research remains stored.'))return;void change(async()=>{await updateTeam({id:selected.id,seatLimit:Number(editSeats),status:editStatus,pilotExpiresAt:Number(editDays)?Math.floor(Date.now()/1000)+Number(editDays)*86400:null});setSelected(null);});}}>
+      <label>Seat allowance<input type="number" min={selected.members} max="200" required value={editSeats} onChange={e=>setEditSeats(e.target.value)}/></label>
+      <label>Status<select value={editStatus} onChange={e=>setEditStatus(e.target.value)}><option value="active">Active</option><option value="paused">Paused</option></select></label>
+      <label>Pilot days from today (0 = paid licence only)<input type="number" min="0" max="90" required value={editDays} onChange={e=>setEditDays(e.target.value)}/></label>
+      <button className="btn primary" disabled={busy}>Save licence settings</button><button type="button" className="btn" onClick={()=>setSelected(null)}>Close</button>
+    </form>
+    <h4>Contract billing</h4><p>Prepare the organisation's Stripe customer record for a separately agreed annual licence. This does not send an invoice or charge anything.</p>
+    <button type="button" className="btn" disabled={busy||!billing?.billingReady} onClick={()=>change(async()=>setPrepared(await updateTeam({id:selected.id,action:'prepare_billing'})))}>Prepare Stripe customer</button>
+    {!billing?.billingReady&&<p>Stripe is not configured for this deployment yet.</p>}
+    {(prepared||selected.stripeCustomerId)&&<p>Customer: <code>{prepared?.customerId||selected.stripeCustomerId}</code><br/>Annual price: <code>{prepared?.priceId||billing?.institutionalPriceId}</code><br/>Create the agreed invoice in the correct Stripe {billing?.mode==='live'?'live account':'sandbox'} only. Access activates after the paid invoice webhook.</p>}
+  </div>}</section>;
 }

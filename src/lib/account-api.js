@@ -48,8 +48,10 @@ export function saveTeamResearch(orgId,name,state,editing){
 export const createTeamInvite=(org,email,role)=>teamRequest(org,'/members','POST',{email,role});
 export const acceptTeamInvite=(token)=>request('/api/organisations/accept',jsonOptions('POST',{token}));
 export const adminTeams=()=>request('/api/admin/organisations');
+export const updateTeam=(settings)=>request('/api/admin/organisations',jsonOptions('PATCH',settings));
 export const createTeam=(settings)=>request('/api/admin/organisations',jsonOptions('POST',settings));
 export function teamMessage(error){
+  if(error.message==='seat_limit_below_members')return 'The seat limit cannot be lower than the number of existing members.';
   if(error.message==='version_conflict')return 'A collaborator saved a newer revision. Reopen the project from Teams before editing; your changes were not overwritten.';
   if(error.message==='seat_limit_or_invite_invalid')return 'No seat is available, or this invitation has already been used.';
   if(error.message==='invalid_invite')return 'This invitation is invalid or does not match your signed-in email.';

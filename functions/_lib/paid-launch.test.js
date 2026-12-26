@@ -7,7 +7,7 @@ import { onRequestPost as signupComplete } from '../api/auth/signup/complete.js'
 import { onRequestPost as checkoutRoute } from '../api/billing/checkout.js';
 import { onRequestGet as me } from '../api/auth/me.js';
 import { newAccountDatabase,SQLiteD1 } from '../../scripts/test-support/sqlite-d1.mjs';
-import { sha256Hex } from './access.js';
+import { requirePilotAccess,sha256Hex } from './access.js';
 import { handleBillingEvent } from './stripe-billing.js';
 let db;
 afterEach(()=>{db?.close();db=null;});
@@ -55,7 +55,7 @@ it('requires a separately gated service-binding production mailer and explicit b
 it('one-time verified configured owner email gets original owner role and recovery credential; other invited accounts remain ordinary',async()=>{
   db=newAccountDatabase();
   let token;
-  const env={DB:new SQLiteD1(db),AUTH_RATE_LIMIT_SECRET:'fixture-secret-at-least-32-characters',SIGNUP_ENABLED:'true',SIGNUP_ORIGIN:preview,SIGNUP_TEST_RECIPIENTS:'owner@example.test,guest@example.test',OWNER_VERIFIED_SIGNUP_EMAIL:'owner@example.test',OWNER_VERIFIED_SIGNUP_ENABLED:'true',
+  const env={DB:new SQLiteD1(db),BILLING_MODE:'sandbox',BILLING_TEST_ORIGIN:preview,AUTH_RATE_LIMIT_SECRET:'fixture-secret-at-least-32-characters',SIGNUP_ENABLED:'true',SIGNUP_ORIGIN:preview,SIGNUP_TEST_RECIPIENTS:'owner@example.test,guest@example.test',OWNER_VERIFIED_SIGNUP_EMAIL:'owner@example.test',OWNER_VERIFIED_SIGNUP_ENABLED:'true',
     ACCOUNT_MAILER:{fetch:async(req)=>{token=(await req.json()).token;return new Response(null,{status:204});}}};
   const create=async(email)=>{
     expect((await signupRequest({request:request(preview,'/api/auth/signup/request',{email}),env})).status).toBe(202);
@@ -68,6 +68,7 @@ it('one-time verified configured owner email gets original owner role and recove
   expect(db.prepare('SELECT COUNT(*) AS n FROM site_owner').get().n).toBe(0);
   const owner=await create('owner@example.test');expect(owner.data.recoveryCode).toBeTruthy();
   expect(db.prepare('SELECT code_hash FROM owner_recovery_codes').get().code_hash).toBe(await sha256Hex(owner.data.recoveryCode));
-  expect((await (await me({request:request(preview,'/api/auth/me',undefined,owner.session),env})).json()).isOwner).toBe(true);
+  const profile=await (await me({request:request(preview,'/api/auth/me',undefined,owner.session),env})).json();expect(profile.isOwner).toBe(true);expect(profile.pilotAccess).toMatchObject({status:'active',source:'owner'});
+  expect((await requirePilotAccess(request(preview,'/api/pilot/workspace',undefined,owner.session),env)).grant.source).toBe('owner');
   expect((await (await me({request:request(preview,'/api/auth/me',undefined,guest.session),env})).json()).isOwner).toBe(false);
 });

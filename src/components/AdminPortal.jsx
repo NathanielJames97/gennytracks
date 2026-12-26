@@ -45,7 +45,7 @@ export default function AdminPortal({ onNavigate }) {
       .then(async (account) => {
         if (!active) return;
         setTeamsEnabled(!!account.organisationsEnabled);
-        setOperationsEnabled(!!account.billing?.operationsEnabled);
+        setOperationsEnabled(!!(account.billingOperationsEnabled||account.billing?.operationsEnabled));
         if (!account.authenticated) {
           setPhase('signed-out');
           return;
