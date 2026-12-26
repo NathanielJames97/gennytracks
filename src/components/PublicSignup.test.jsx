@@ -1,0 +1,32 @@
+import React from 'react';
+import {beforeEach,afterEach,expect,it,vi} from 'vitest';
+import {fireEvent,render,screen,waitFor} from '@testing-library/react';
+import PublicSignup from './PublicSignup';
+import AccessPortal from './AccessPortal';
+const fake='A'.repeat(43);
+const res=(body,status=200)=>new Response(JSON.stringify(body),{status,headers:{'Content-Type':'application/json'}});
+beforeEach(()=>{window.history.replaceState(null,'','/?view=access');});
+afterEach(()=>vi.unstubAllGlobals());
+it('accepts pasted code or a complete email link without depending on hash navigation',async()=>{
+ const fetcher=vi.fn(async()=>res({authenticated:true},201));vi.stubGlobal('fetch',fetcher);
+ const done=vi.fn();
+ render(<PublicSignup enabled onCreated={done}/>);
+ fireEvent.click(screen.getByRole('button',{name:'Already have a verification code?'}));
+ fireEvent.change(screen.getByLabelText('Verification code or full link'),{target:{value:'https://billing-sandbox-1226.gennytracks.pages.dev/?view=access#signup='+fake}});
+ fireEvent.click(screen.getByRole('button',{name:'Continue with code'}));
+ expect(screen.getByRole('heading',{name:'Complete your registration'})).toBeInTheDocument();
+ fireEvent.change(screen.getByLabelText('Your name'),{target:{value:'Researcher'}});
+ fireEvent.change(screen.getByLabelText('New password (at least 15 characters)'),{target:{value:'a-long-test-passphrase'}});
+ fireEvent.change(screen.getByLabelText('Confirm password'),{target:{value:'a-long-test-passphrase'}});
+ fireEvent.click(screen.getByRole('button',{name:'Create account and sign in'}));
+ await waitFor(()=>expect(done).toHaveBeenCalled());
+ expect(JSON.parse(fetcher.mock.calls[0][1].body)).toMatchObject({token:fake,displayName:'Researcher'});
+});
+it('makes the registration screen primary when arriving through the email link',async()=>{
+ window.history.replaceState(null,'','/?view=access#signup='+fake);
+ vi.stubGlobal('fetch',vi.fn(async()=>res({authenticated:false,signupEnabled:true})));
+ render(<AccessPortal onNavigate={vi.fn()}/>);
+ expect(await screen.findByRole('heading',{name:'Complete your registration'})).toBeInTheDocument();
+ expect(screen.queryByRole('button',{name:'Sign in with email and password'})).not.toBeInTheDocument();
+ expect(window.location.hash).toBe('');
+});

@@ -30,7 +30,7 @@ async function sendAuthEmail(env,email,token,kind) {
     method:'POST',headers:{Authorization:'Bearer '+env.SIGNUP_EMAIL_TOKEN,'Content-Type':'application/json'},
     body:JSON.stringify({from:{address:env.SIGNUP_FROM,name:'GennyTracks'},to:email,
       subject:signup?'Verify your GennyTracks account':'Reset your GennyTracks password',
-      text:(signup?'You requested a GennyTracks account.':'You requested a password reset.')+' Open this one-time link within 30 minutes to choose a password: '+link.href+'\n\nIf you did not request this, ignore the message.'})
+      text:(signup?'You requested a GennyTracks account.':'You requested a password reset.')+' Open this one-time link within 30 minutes to choose a password: '+link.href+'\n\nIf the link does not work, open '+new URL(env.SIGNUP_ORIGIN).origin+'/?view=access and choose the verification code option. Copy this one-time code:\n'+token+'\n\nIf you did not request this, ignore the message.'})
   });
   if(!response.ok) throw new Error('signup_email_unavailable');
   const result=await response.json();

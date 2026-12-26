@@ -20,7 +20,7 @@ export default {
       await env.EMAIL.send({from:{email:env.MAIL_FROM,name:'GennyTracks'},to,
         subject:signup?'Verify your GennyTracks account':'Reset your GennyTracks password',
         text:(signup?'You requested a GennyTracks account.':'You requested a password reset.')+
-          ' Open this one-time link within 30 minutes to choose a password: '+link.href+'\n\nIf you did not request this, ignore the message.'});
+          ' Open this one-time link within 30 minutes to choose a password: '+link.href+'\n\nIf opening the link does not work, go to '+origin.origin+'/?view=access and choose the verification code option. Copy this one-time code:\n'+token+'\n\nIf you did not request this, ignore the message.'});
       return response(204);
     }catch{return response(503);}
   }

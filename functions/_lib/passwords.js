@@ -1,3 +1,4 @@
+import { pbkdf2 } from 'node:crypto';
 export const PASSWORD_ITERATIONS = 600_000;
 export const PASSWORD_MIN_LENGTH = 15;
 export const PASSWORD_MAX_LENGTH = 128;
@@ -33,13 +34,12 @@ function equalBytes(left, right) {
   return mismatch === 0;
 }
 
+// Native node:crypto is supported by the configured Workers compatibility
+// date. Keep the same 600,000-iteration PBKDF2-SHA256 record, avoiding runtime
+// WebCrypto iteration restrictions without weakening existing hashes.
 async function derive(password, salt, iterations) {
-  const key = await crypto.subtle.importKey(
-    'raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveBits'],
-  );
-  const result = await crypto.subtle.deriveBits({
-    name: 'PBKDF2', hash: 'SHA-256', salt, iterations,
-  }, key, PASSWORD_HASH_BYTES * 8);
+  const bytes=new TextEncoder().encode(password);
+  const result=await new Promise((resolve,reject)=>pbkdf2(bytes,salt,iterations,PASSWORD_HASH_BYTES,'sha256',(error,key)=>error?reject(error):resolve(key)));
   return new Uint8Array(result);
 }
 

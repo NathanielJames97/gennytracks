@@ -42,6 +42,7 @@ export default function AccessPortal({ onNavigate, onSignedOut }) {
   const [recoveryInput, setRecoveryInput] = useState('');
   const [recoveryCode, setRecoveryCode] = useState('');
   const [showRecovery, setShowRecovery] = useState(false);
+  const [verificationFlow,setVerificationFlow]=useState(()=>{const p=new URLSearchParams(window.location.hash.slice(1));return !!(p.get('signup')||p.get('reset'));});
   const [passkeys, setPasskeys] = useState([]);
   const [busy, setBusy] = useState('');
 
@@ -253,8 +254,9 @@ export default function AccessPortal({ onNavigate, onSignedOut }) {
             <button className="btn primary" onClick={() => onNavigate('saved')}><Bookmark /> View saved research</button>
           </>}
           {status.kind === 'ready' && !authenticated && <>
-            {!invite && <p>Use the email address from your invitation, or sign in with a registered passkey.</p>}
+            {!invite && !verificationFlow && <p>Use the email address from your invitation, or sign in with a registered passkey.</p>}
             {!invite && <>
+            {!verificationFlow&&<>
             <form className="passkey-form" onSubmit={signInWithPassword}>
               <label><span>Email address</span><input type="email" autoComplete="username" maxLength={254} value={loginEmail} onChange={(event) => setLoginEmail(event.target.value)} required /></label>
               <label><span>Password</span><input type="password" autoComplete="current-password" maxLength={128} value={loginPassword} onChange={(event) => setLoginPassword(event.target.value)} required /></label>
@@ -264,8 +266,9 @@ export default function AccessPortal({ onNavigate, onSignedOut }) {
               <button className="access-secondary" type="button" onClick={signIn} disabled={Boolean(busy)}>{busy === 'login' ? 'Waiting for passkey…' : 'Sign in with passkey'}</button>
               <button className="access-secondary" type="button" onClick={() => setShowRecovery((value) => !value)}>Recover an owner account</button>
             </div>
-            <PublicSignup enabled={Boolean(account.signupEnabled)} onCreated={async (result) => { await refreshAccount(); if(result?.recoveryCode){setRecoveryCode(result.recoveryCode);setMessage('Owner account is ready. Save the recovery code privately and offline.');}else setMessage('Your account is ready.'); }} />
-            {showRecovery && <form className="passkey-form" onSubmit={recoverOwner}>
+            </>}
+            <PublicSignup onFlowChange={setVerificationFlow} enabled={Boolean(account.signupEnabled)} onCreated={async (result) => { await refreshAccount(); if(result?.recoveryCode){setRecoveryCode(result.recoveryCode);setMessage('Owner account is ready. Save the recovery code privately and offline.');}else setMessage('Your account is ready.'); }} />
+            {!verificationFlow && showRecovery && <form className="passkey-form" onSubmit={recoverOwner}>
               <label><span>One-time owner recovery code</span><input autoComplete="off" value={recoveryInput} onChange={(event) => setRecoveryInput(event.target.value)} required /></label>
               <button className="access-secondary" type="submit" disabled={Boolean(busy)}>{busy === 'recover' ? 'Waiting for passkey…' : 'Recover owner account'}</button>
               <p className="access-fineprint">This legacy recovery route works only for an owner who has a passkey and recovery code.</p>
