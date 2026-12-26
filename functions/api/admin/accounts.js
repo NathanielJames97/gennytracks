@@ -1,4 +1,6 @@
 import { json, requireOwner } from '../../_lib/access.js';
+import { billingEnabled } from '../../_lib/billing-access.js';
+import { PLAN_ORDER } from '../../../src/lib/billing-plans.mjs';
 
 export async function onRequestGet({ request, env }) {
   const auth = await requireOwner(request, env);
@@ -45,8 +47,27 @@ export async function onRequestGet({ request, env }) {
       SELECT actor_sub AS actor, action, target_sub AS target, detail_json AS details, created_at AS createdAt
       FROM audit_log ORDER BY id DESC LIMIT 30
     `).all();
+    let rows = accounts.results || [];
+    if (billingEnabled(request, env) && rows.length) {
+      const placeholders = rows.map((_, i) => '?' + (i + 1)).join(',');
+      const billing = await env.DB.prepare(`
+        SELECT c.subject, s.tier, s.status, s.paid_until, s.observed_at,
+          EXISTS(SELECT 1 FROM billing_risk_holds h WHERE h.subject=c.subject) AS held
+        FROM billing_customers c LEFT JOIN billing_subscriptions s ON s.subject=c.subject
+        WHERE c.subject IN (${placeholders}) ORDER BY s.observed_at DESC
+      `).bind(...rows.map(row => row.subject)).all();
+      rows = rows.map(row => {
+        const matched = (billing.results || []).filter(item => item.subject === row.subject);
+        const held = matched.some(item => item.held);
+        const active = matched.filter(item => item.status === 'active' && item.paid_until > now)
+          .sort((a,b) => PLAN_ORDER.indexOf(b.tier) - PLAN_ORDER.indexOf(a.tier))[0];
+        return { ...row, billing: { tier: !held && active ? active.tier : 'free',
+          status: held ? 'review_required' : active ? 'active' : matched[0]?.status || 'none',
+          paidUntil: !held && active ? active.paid_until : null } };
+      });
+    }
     return json({
-      accounts: accounts.results || [],
+      accounts: rows,
       audit: (audit.results || []).map((row) => {
         let details = {};
         try { details = JSON.parse(row.details || '{}'); } catch { /* malformed legacy audit detail */ }

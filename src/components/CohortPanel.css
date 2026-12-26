@@ -1,0 +1,21 @@
+.cohort-disclosure { border: 1px solid var(--line); border-radius: var(--radius-m); padding: .7rem 1rem; margin: 0 0 var(--space); background: var(--panel-2); }
+.cohort-disclosure > summary { cursor: pointer; min-height: 36px; font-weight: 650; display: list-item; align-content: center; }
+.cohort-panel { padding-top: 1rem; }
+.cohort-panel h2 { display: flex; gap: 8px; align-items: center; }
+.cohort-panel > .hint { max-width: 70ch; }
+.cohort-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 1rem; margin-block: 1rem; }
+.cohort-editor, .cohort-result { min-width: 0; border: 1px solid var(--line); border-radius: var(--radius-m); padding: 1rem; background: var(--panel); }
+.cohort-editor legend { font-weight: 650; padding-inline: .35rem; }
+.cohort-editor > label, .cohort-advanced > label, .cohort-range > label { display: grid; gap: 6px; font-weight: 550; font-size: .88rem; margin: .6rem 0; min-width: 0; }
+.cohort-editor input, .cohort-editor select, .cohort-editor textarea { max-width: 100%; min-width: 0; }
+.cohort-editor input:not([type=checkbox]), .cohort-editor select, .cohort-editor textarea { width: 100%; }
+.cohort-choices, .cohort-advanced { border-top: 1px solid var(--line); padding-block: .55rem; }
+.cohort-choices > summary, .cohort-advanced > summary { cursor: pointer; font-weight: 550; min-height: 34px; align-content: center; }
+.cohort-choice-list { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(10rem,100%),1fr)); gap: .25rem .75rem; max-height: 13rem; overflow-y: auto; margin-block: .5rem; }
+.cohort-choice-list label { display: flex; gap: .3rem; align-items: center; overflow-wrap: anywhere; font-size: .87rem; min-height: 34px; }
+.cohort-range, .cohort-metrics { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: .7rem; }
+.cohort-metrics dt { font-size: .8rem; color: var(--muted); }
+.cohort-metrics dd { margin: .15rem 0; font-weight: 650; font-size: 1.25rem; }
+.cohort-metrics small { display: block; font-size: .75rem; color: var(--muted); }
+.cohort-parties { margin-block: 1rem; }
+@media (max-width: 650px) { .cohort-grid { grid-template-columns: minmax(0,1fr); } .cohort-panel .between { flex-wrap: wrap; } .cohort-editor { padding: .75rem; } }

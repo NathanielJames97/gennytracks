@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { readJsonResponse } from '../lib/account-api';
 import './AccessPortal.css';
+import { PLANS } from '../lib/billing-plans.mjs';
 
 function localDateAfterDays(days) {
   const date = new Date(Date.now() + days * 24 * 60 * 60 * 1000);
@@ -197,6 +198,7 @@ export default function AdminPortal({ onNavigate }) {
                         <strong>{account.accessStatus === 'active' ? 'Active' : 'No access'}</strong>
                         <span className="admin-email">Source: {account.accessSource || '—'}</span>
                         <span className="admin-email">Expiry: {formatDate(account.expiresAt)}</span>
+                        {account.billing && <div className="admin-email"><strong>Subscription: {PLANS[account.billing.tier]?.name || 'Free'}</strong><br />Status: {account.billing.status}{account.billing.paidUntil ? ' · through ' + formatDate(account.billing.paidUntil) : ''}{account.billing.status === 'review_required' ? ' · Review in Stripe before restoring paid access.' : ''}</div>}
                       </td>
                       <td>
                         <div className="admin-actions">

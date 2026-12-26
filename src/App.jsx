@@ -37,6 +37,7 @@ const DiscoveryPanel = lazy(() => import('./components/DiscoveryPanel'));
 const ComparePanel = lazy(() => import('./components/ComparePanel'));
 const Correlate = lazy(() => import('./components/Correlate'));
 const AccessPortal = lazy(() => import('./components/AccessPortal'));
+const PricingPage = lazy(() => import('./components/PricingPage'));
 const AdminPortal = lazy(() => import('./components/AdminPortal'));
 const PrivateScenarioLibrary = lazy(() => import('./components/PrivateScenarioLibrary'));
 const HistoryPanel = lazy(() => import('./components/HistoryPanel'));
@@ -100,7 +101,7 @@ function Workspace({ initialItem, initialView, start }) {
   const [resultMeasure, setResultMeasure] = useState(routeState.resultMeasure || 'turnout');
   const isExplorer = EXPLORER_VIEWS.includes(tab);
   const isSeat = ['seat', 'history'].includes(tab);
-  const accountTab = tab === 'access' || tab === 'admin';
+  const accountTab = tab === 'access' || tab === 'admin' || tab === 'pricing';
   const [compareId, setCompareId] = useState(routeState.compare || (requestedElectionId === '2024' ? '2019-notional-2024' : ''));
   const [compareMeasure, setCompareMeasure] = useState(routeState.compareMeasure === 'votes' ? 'votes' : 'seats');
   const [comparisonView, setComparisonView] = useState(() =>
@@ -681,6 +682,7 @@ function Workspace({ initialItem, initialView, start }) {
   const labPanel = <>
     <ElectionLab
       data={labFiles.data}
+      researchReleaseId={effectiveDataReleaseId} researchReleaseHash={effectiveDataReleaseHash}
       status={labFiles.status}
       error={labFiles.error}
       pollsData={pollsFile.data}
@@ -896,6 +898,7 @@ function Workspace({ initialItem, initialView, start }) {
   }
 
   function tool() {
+    if (tab === 'pricing') return <PricingPage onNavigate={navigate} />;
     if (tab === 'access') return <AccessPortal onNavigate={navigate} onSignedOut={() => start(null, 'access')} />;
     if (tab === 'admin') return <AdminPortal onNavigate={navigate} />;
     if (tab === 'compare') return comparison();

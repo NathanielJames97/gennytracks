@@ -1,4 +1,6 @@
 import { json, requireDatabase, getSession, isOwnerSubject } from '../../_lib/access.js';
+import { billingReady, paidPlan } from '../../_lib/billing-access.js';
+import { signupEnabled } from '../../_lib/signup.js';
 
 export async function onRequestGet({ request, env }) {
   const unavailable = requireDatabase(env);
@@ -13,7 +15,14 @@ export async function onRequestGet({ request, env }) {
     `).bind(now).first();
     const ownerSetupAvailable = !owner && !ownerInvite
       && typeof env.OWNER_SETUP_TOKEN === 'string' && env.OWNER_SETUP_TOKEN.length >= 32;
-    if (!session) return json({ authenticated: false, ownerSetupAvailable });
+    const canBill = billingReady(request, env);
+    const signup = signupEnabled(request, env);
+    const commerce = { ...(signup ? { signupEnabled: true } : {}), ...(canBill ? { billing: { enabled: true, tier: 'free', status: 'none' } } : {}) };
+    if (!session) return json({ authenticated: false, ownerSetupAvailable, ...commerce });
+    if (canBill) {
+      try { commerce.billing = { enabled: true, ...(await paidPlan(env.DB, session.subject)) }; }
+      catch { commerce.billing = { enabled: false, tier: 'free', status: 'unavailable' }; }
+    }
 
     const grant = await env.DB.prepare(`
       SELECT expires_at, source
@@ -32,6 +41,7 @@ export async function onRequestGet({ request, env }) {
       authenticated: true,
       isOwner: isOwner && ['passkey', 'password'].includes(session.auth_method),
       ownerSetupAvailable,
+      ...commerce,
       accountKind: accountKind?.kind || 'legacy',
       account: {
         subject: session.subject,

@@ -19,7 +19,7 @@ const NAV = [
   ['discovery', 'Teaching', GraduationCap], ['sources', 'Sources', Database],
 ];
 export const TITLES = Object.fromEntries([
-  ...NAV, ...ANALYSIS, ['access', 'Account'], ['saved', 'Saved research'], ['admin', 'Access management'],
+  ...NAV, ...ANALYSIS, ['pricing', 'Plans'], ['access', 'Account'], ['saved', 'Saved research'], ['admin', 'Access management'],
   ['list', 'Constituencies'], ['seat', 'Constituency'], ['history', 'Election history'],
 ].map(([id, label]) => [id, label]));
 
@@ -81,12 +81,14 @@ export function Header({ tab, navigate }) {
         {NAV.map(link)}
         {link(['saved', 'Saved research', Bookmark])}
         {link(['access', 'Account', LogIn])}
+        {link(['pricing', 'Plans', BookOpen])}
         <strong>Analysis</strong>
         {ANALYSIS.map(link)}
       </div>}
     </nav>
     <div className="account-nav">
       {link(['saved', 'Saved', Bookmark])}
+      {link(['pricing', 'Plans', BookOpen])}
       <button className="btn primary sign-in" onClick={() => go('access')}>Account</button>
     </div>
   </header>;

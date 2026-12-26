@@ -141,7 +141,7 @@ function labManifestAsAppManifest(lab, release) {
   };
 }
 
-async function loadElectionBundle(release, manifest, electionId, baseUrl, fetcher) {
+async function loadElectionBundle(release, manifest, electionId, baseUrl, fetcher, loadBoundaries = true) {
   const descriptor = manifest.elections?.find((item) => item.id === electionId);
   if (!descriptor) return { status: 'archive-unavailable', message: `Election ${electionId} is not described in this archived release.` };
   const results = await readVerifiedResearchAsset({ release, path: descriptor.resultsFile, baseUrl, fetcher });
@@ -150,7 +150,7 @@ async function loadElectionBundle(release, manifest, electionId, baseUrl, fetche
     : results.data?.schemaVersion === 1 && Array.isArray(results.data.results) ? results.data.results : null;
   if (!rows?.length) return { status: 'invalid-data', message: `The verified ${electionId} results do not contain a usable result table.` };
   let boundaries = null;
-  if (descriptor.boundariesFile) {
+  if (loadBoundaries && descriptor.boundariesFile) {
     const loaded = await readVerifiedResearchAsset({ release, path: descriptor.boundariesFile, baseUrl, fetcher });
     if (loaded.status !== 'ready') return loaded;
     if (loaded.data?.type !== 'FeatureCollection' || !Array.isArray(loaded.data.features)) {
@@ -168,7 +168,7 @@ async function loadElectionBundle(release, manifest, electionId, baseUrl, fetche
 }
 
 /** Replay a Compare or Discovery route from the exact pinned release. */
-export async function loadResearchReplay({ releaseId, expectedHash = null, electionId = '2024', compareId = null, baseUrl, fetcher = fetch }) {
+export async function loadResearchReplay({ releaseId, expectedHash = null, electionId = '2024', compareId = null, baseUrl, fetcher = fetch, loadBoundaries = true }) {
   const releaseResult = await loadVerifiedResearchRelease({ releaseId, expectedHash, baseUrl, fetcher });
   if (releaseResult.status !== 'ready') return releaseResult;
   const { release } = releaseResult;
@@ -186,11 +186,11 @@ export async function loadResearchReplay({ releaseId, expectedHash = null, elect
     if (!manifest) return { status: 'invalid-data', message: 'The archived election catalogue is missing its declared-result or notional dataset.' };
   }
 
-  const primary = await loadElectionBundle(release, manifest, electionId, baseUrl, fetcher);
+  const primary = await loadElectionBundle(release, manifest, electionId, baseUrl, fetcher, loadBoundaries);
   if (primary.status !== 'ready') return primary;
   let comparison = null;
   if (compareId) {
-    const loaded = await loadElectionBundle(release, manifest, compareId, baseUrl, fetcher);
+    const loaded = await loadElectionBundle(release, manifest, compareId, baseUrl, fetcher, loadBoundaries);
     if (loaded.status !== 'ready') return loaded;
     comparison = loaded;
   }

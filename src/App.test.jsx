@@ -254,3 +254,17 @@ test('opening an older private Lab version requires an explicit decision and kee
   expect(await screen.findByLabelText('Briefing preview', {}, wait)).toBeInTheDocument();
   expect(readShareState()).toEqual({ view: 'compare' });
 }, 15000);
+
+test('opens pricing from the main navigation and keeps all payments disabled on the public build', async () => {
+  api.mockImplementation(url => url === '/api/auth/me' ? Response.json({ authenticated: false }) : null);
+  open();
+  await screen.findByRole('button', {name:'Plans'}, {timeout:10000});
+  fireEvent.click(screen.getByRole('button',{name:'Plans'}));
+  await screen.findByRole('heading',{name:'Start with the evidence. Go further with the tools.'},{timeout:10000});
+  expect(screen.getByRole('heading',{name:'Plans and licences'})).toBeInTheDocument();
+  expect(screen.getByText('£9')).toBeInTheDocument();
+  expect(screen.getByText('£25')).toBeInTheDocument();
+  expect(screen.getByText('£500')).toBeInTheDocument();
+  expect(screen.getAllByRole('button',{name:'Coming soon'}).every(b=>b.disabled)).toBe(true);
+  expect(api.mock.calls.some(([url])=>String(url).includes('checkout'))).toBe(false);
+},20000);

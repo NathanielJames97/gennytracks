@@ -2,6 +2,8 @@ import React, { useEffect, useState } from 'react';
 import { browserSupportsWebAuthn, startAuthentication, startRegistration } from '@simplewebauthn/browser';
 import { ArrowLeft, ArrowRight, Bookmark, BookOpen, FileText, LockKeyhole, Search } from 'lucide-react';
 import './AccessPortal.css';
+import BillingPanel from './BillingPanel';
+import PublicSignup from './PublicSignup';
 
 import { readJsonResponse } from '../lib/account-api';
 
@@ -262,6 +264,7 @@ export default function AccessPortal({ onNavigate, onSignedOut }) {
               <button className="access-secondary" type="button" onClick={signIn} disabled={Boolean(busy)}>{busy === 'login' ? 'Waiting for passkey…' : 'Sign in with passkey'}</button>
               <button className="access-secondary" type="button" onClick={() => setShowRecovery((value) => !value)}>Recover an owner account</button>
             </div>
+            <PublicSignup enabled={Boolean(account.signupEnabled)} onCreated={async () => { await refreshAccount(); setMessage('Your account is ready.'); }} />
             {showRecovery && <form className="passkey-form" onSubmit={recoverOwner}>
               <label><span>One-time owner recovery code</span><input autoComplete="off" value={recoveryInput} onChange={(event) => setRecoveryInput(event.target.value)} required /></label>
               <button className="access-secondary" type="submit" disabled={Boolean(busy)}>{busy === 'recover' ? 'Waiting for passkey…' : 'Recover owner account'}</button>
@@ -298,7 +301,7 @@ export default function AccessPortal({ onNavigate, onSignedOut }) {
               {account.pilotAccess?.expiresAt ? ' · expires ' + new Date(account.pilotAccess.expiresAt * 1000).toLocaleString() : ''}
             </p>
             <div className="access-actions">
-              {account.pilotAccess?.status === 'active' && <button className="btn primary" onClick={() => onNavigate('saved')}><Bookmark />Open saved research</button>}
+              {(account.pilotAccess?.status === 'active' || account.billing?.status === 'active') && <button className="btn primary" onClick={() => onNavigate('saved')}><Bookmark />Open saved research</button>}
               <button className="access-secondary" type="button" onClick={checkPilotAccess} disabled={pilotLoading}>{pilotLoading ? 'Checking…' : 'Check pilot workspace'}</button>
               <button className="access-secondary" type="button" onClick={addPasskey} disabled={Boolean(busy)}>{busy === 'add-passkey' ? 'Waiting for passkey…' : 'Add another passkey'}</button>
               <button className="access-secondary" type="button" onClick={signOut}>Sign out</button>
@@ -323,15 +326,18 @@ export default function AccessPortal({ onNavigate, onSignedOut }) {
         </section>
         <section className="access-guide">
           <h2><LockKeyhole size={20} /> Private workspace</h2>
-          <p>Access is by invitation. Ask your organisation’s GennyTracks administrator for an invitation and an active pilot grant. Save up to 50 items under your own account.</p>
+          <p>{account?.billing?.enabled ? "Private research is available with a paid plan or invitation-based pilot grant. Save up to 50 items under your own account." : "Access is by invitation. Ask your organisation’s GennyTracks administrator for an invitation and an active pilot grant. Save up to 50 items under your own account."}</p>
           <ul>
             <li><Search /><div><strong>Research</strong><p>Keep filtered maps, constituencies and notes with the data version you used.</p></div></li>
             <li><FileText /><div><strong>Briefings</strong><p>Reopen selected seats, headlines and verification notes together.</p></div></li>
             <li><BookOpen /><div><strong>Teaching and analysis</strong><p>Keep your model inputs private while preparing a public exercise or testing a scenario.</p></div></li>
           </ul>
           <button className="link" onClick={() => onNavigate('sources')}>Check source licences <ArrowRight /></button>
+          <button className="link" onClick={() => onNavigate('pricing')}>Compare plans <ArrowRight /></button>
         </section>
       </div>
+
+      <BillingPanel authenticated={authenticated} status={account?.billing} onRefresh={refreshAccount} />
 
       {recoveryCode && <section className="access-card recovery-code-card" aria-live="polite">
         <h3>Save this one-time recovery code</h3>

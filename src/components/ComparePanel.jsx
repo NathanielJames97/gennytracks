@@ -7,6 +7,7 @@ import { downloadComparisonPng } from '../lib/comparison-png';
 import { addResearchPlace, downloadNewsroomPack, removeResearchPlace, makeNewsroomPack } from '../lib/research-workspace';
 import { matchesWords, partyInk } from '../lib/explorer';
 import { PartyDot } from './ExplorerFilters';
+import CohortPanel from './CohortPanel';
 
 const shortName = (item) => item.label.split(' · ')[0];
 const signed = (value) => Number.isFinite(value) ? (value > 0 ? '+' : '') + num(value) : '—';
@@ -231,6 +232,7 @@ export default function ComparePanel({ election, comparison, comparisonSeats, mo
   const show = onSection || setLocalSection;
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState('');
+  const [cohortsVisited, setCohortsVisited] = useState(false);
   const selectedPairs = useMemo(() => selectedPlaceIds.map((id) => allPairs.find(({ current }) => current.id === id)).filter(Boolean),
     [allPairs, selectedPlaceIds]);
   const selected = selectedPairs.map(({ current }) => current.id);
@@ -277,6 +279,10 @@ export default function ComparePanel({ election, comparison, comparisonSeats, mo
       <p className="boundary-warning">{selectedPlaceIds.length - selected.length} selected seats could not be matched in this pair of elections.</p>}
     {active === 'overview' && <>
       <Figures {...{ model, election, comparison }} onChanges={() => { update({ changesOnly: true, query: '' }); show('seats'); }} />
+      {model.sameBoundaries && <details className="cohort-disclosure" onToggle={event => { if (event.currentTarget.open) setCohortsVisited(true); }}>
+        <summary>Compare custom seat groups</summary>
+        {cohortsVisited && <CohortPanel election={election} baseline={comparison} pairs={allPairs} release={researchRelease} />}
+      </details>}
       <div className="compare-overview">
         <PartyBalance {...{ model, election, comparison, votes, setVotes }} />
         {maps}

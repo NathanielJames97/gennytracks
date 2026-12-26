@@ -1,3 +1,4 @@
+import { featureAccess } from './billing-access.js';
 export const SESSION_COOKIE = 'gt_session';
 export const OAUTH_STATE_COOKIE = 'gt_oauth_state';
 export const SESSION_SECONDS = 8 * 60 * 60;
@@ -90,7 +91,12 @@ export async function requirePilotAccess(request, env) {
     WHERE subject = ?1 AND scope = 'pilot_lab' AND status = 'active' AND expires_at > ?2
     ORDER BY expires_at DESC LIMIT 1
   `).bind(auth.session.subject, now).first();
-  if (!grant) return { response: json({ error: 'pilot_access_required' }, 403) };
+  if (!grant) {
+    try {
+      if (await featureAccess(request, env, auth.session.subject, 'privateResearch')) return { ...auth, grant: { source: 'stripe' } };
+    } catch { return { response: json({ error: 'billing_unavailable' }, 503) }; }
+    return { response: json({ error: 'pilot_access_required' }, 403) };
+  }
   return { ...auth, grant };
 }
 

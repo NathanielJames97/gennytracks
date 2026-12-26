@@ -1,0 +1,54 @@
+import React from 'react';
+import { fireEvent, render, screen, within, waitFor } from '@testing-library/react';
+import { test, expect, vi, afterEach } from 'vitest';
+import CohortPanel from './CohortPanel';
+import { buildComparison } from '../lib/comparison';
+import { compareCohorts } from '../lib/cohort-analysis.mjs';
+const election = { id: '2024', boundarySetId: 'same' };
+const baseline = { id: '2019-notional', boundarySetId: 'same', isNotional: true };
+const seat = (id, country, partyGroup, turnout, majority) =>
+  ({ id, name: id, country, region: country, partyGroup, turnout, majority, validVotes: 100, partyTotals: [{ party: partyGroup, votes: 100 }] });
+const selected = [seat('A', 'Scotland', 'Labour', .6, 10), seat('B', 'Wales', 'Labour', .65, 20), seat('C', 'Northern Ireland', 'Alliance', .7, 30)];
+const previous = [seat('A', 'Scotland', 'Scottish National', .7, 20), seat('B', 'Wales', 'Labour', .6, 10), seat('C', 'Northern Ireland', 'Alliance', .7, 30)];
+const pairs = buildComparison(selected, previous, election, baseline).pairs;
+const release={ releaseId: 'test', contentHash: 'a'.repeat(64) };
+const props={election,baseline,pairs,release};
+const response=(body,status=200)=>new Response(JSON.stringify(body),{status,headers:{'Content-Type':'application/json'}});
+afterEach(()=>vi.unstubAllGlobals());
+test('runs independent cohorts through the server and invalidates stale exports when filters change', async () => {
+  const api=vi.fn(async(url,opts)=>{
+    const input=JSON.parse(opts.body);
+    expect(input).not.toHaveProperty('pairs');
+    return response({report:compareCohorts({election,baseline,pairs,a:input.a,b:input.b,release})});
+  });
+  vi.stubGlobal('fetch',api);
+  render(<CohortPanel {...props} />);
+  const a=within(screen.getByRole('group',{name:'Group A'})), b=within(screen.getByRole('group',{name:'Group B'}));
+  fireEvent.click(screen.getByRole('button',{name:'Run comparison'}));
+  await waitFor(()=>expect(screen.getByRole('button',{name:'Export cohort CSV'})).toBeEnabled());
+  let stats=screen.getAllByText('Matched seats').map(el=>el.parentElement);
+  expect(stats[0]).toHaveTextContent('1');
+  expect(stats[1]).toHaveTextContent('2');
+  fireEvent.change(a.getByLabelText('Election outcome'),{target:{value:'all'}});
+  fireEvent.change(b.getByLabelText('Election outcome'),{target:{value:'all'}});
+  expect(screen.getByRole('button',{name:'Export cohort CSV'})).toBeDisabled();
+  fireEvent.click(screen.getByRole('button',{name:'Run comparison'}));
+  expect(await screen.findByText(/3 seats belong to both groups/)).toBeInTheDocument();
+  fireEvent.click(a.getByText('Group A countries: Any'));
+  fireEvent.click(a.getByLabelText('Group A countries: Scotland'));
+  fireEvent.click(b.getByText('Group B countries: Any'));
+  fireEvent.click(b.getByLabelText('Group B countries: Northern Ireland'));
+  fireEvent.click(screen.getByRole('button',{name:'Run comparison'}));
+  await waitFor(()=>expect(screen.getByRole('button',{name:'Export cohort CSV'})).toBeEnabled());
+  expect(screen.queryByText(/seats belong to both groups/)).not.toBeInTheDocument();
+  stats=screen.getAllByText('Matched seats').map(el=>el.parentElement);
+  expect(stats[0]).toHaveTextContent('1');
+  expect(stats[1]).toHaveTextContent('1');
+}, 20000);
+test('server denies non-entitled access and export remains unavailable', async () => {
+  vi.stubGlobal('fetch',vi.fn(async()=>response({error:'upgrade_required'},403)));
+  render(<CohortPanel {...props} />);
+  fireEvent.click(screen.getByRole('button',{name:'Run comparison'}));
+  expect(await screen.findByRole('alert')).toHaveTextContent('requires Research Pro');
+  expect(screen.getByRole('button',{name:'Export cohort CSV'})).toBeDisabled();
+});

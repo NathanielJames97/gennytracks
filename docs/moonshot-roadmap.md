@@ -332,3 +332,79 @@ keeping every existing analysis tool available in an explicit Advanced view.
 - The toggle and detail disclosures work with keyboard navigation and screen
   readers, and the reworked entry screen is checked in a visible browser at the
   three target sizes.
+
+## Subscription and research workspace build (26 December 2026)
+
+The reviewed commercial direction is a public atlas with paid research services,
+not the sale of exclusive rights to public election data. The current working
+catalogue is Free, Plus (£9/month), Research Pro (£25/month) and an annual £500
+educational/commercial organisation licence. Institutional seats and contractual
+terms must be agreed before the annual plan is sold. VAT is not collected in
+the sandbox; review actual tax registrations and billing disclosures before
+live launch.
+
+The isolated development branch starts from the released research overhaul
+at `96ee1e1ec7937969b49515cf09e2937feb5f44e9`. The persistent Codex thread had
+additional unpublished mobile work after that release; merge its intentional
+changes before production, never discard them.
+
+### Implemented in this branch, not released
+
+- A Plans page, card-free verified-email account registration, password reset
+  for ordinary accounts, and persisted signed-in billing Checkout/Portal
+  flows. The owner retains the original owner recovery path.
+- Additive migrations 0006 and 0007; existing manual grants and records are
+  preserved. Paid access is derived on the server from verified subscription
+  state and paid period. The webhook handles retries/duplicates, concurrent
+  reconciliation, renewals, expiry, refunds, disputes and early fraud holds.
+  Risk holds require owner review before restoration; do not claim a cleared
+  dispute automatically reinstates access.
+- Public site remains open. On an explicitly configured sandbox preview,
+  Plus has private account saves and a **swing range experiment**; Pro adds
+  **custom seat-group comparison**, both with attributed CSV and server-side
+  feature checks. Existing public JS remains public. No client-hidden controls
+  are sold as secure data access.
+- A separate, non-public mail Worker supports native Cloudflare Email Sending
+  through a service binding. Preview recipients are allowlisted. Email request
+  and reset links are one-time, expiring and hash-stored; reset revokes existing
+  sessions. No actual test mail has been sent.
+- Names, prices and portal configuration exist in the selected Stripe sandbox.
+  The annual institutional product is deliberately not exposed through the
+  self-service checkout endpoint; organisation provisioning and collaboration
+  have not been built.
+
+### Next development milestones
+
+1. Protected existing Pages branch preview, fresh isolated D1 migration ledger,
+   restricted sandbox Stripe key and genuine signed webhook, mail sender DNS
+   and private service binding. Verify signup/password recovery, actual sandbox
+   Plus checkout/renewal and Pro upgrade/downgrade/cancellation. Revoke/expire
+   accounts and check direct endpoint denial; exercise real payment failure and
+   risk review. Production and LocalDates remain unchanged.
+2. Complete organisational licences: configurable named-seat limits, verified
+   membership invites, org admin/editor/reader roles, shared research folders
+   and immutable revisions, ownership and removal, invoiced annual contract
+   renewal, cancellation and member access expiration. Student assignment links
+   remain public/read-only without individual payment. Owner can inspect scope,
+   not private research contents. No paywall for open raw data.
+3. Expand Pro workflows: batch multi-input scenarios and sensitivity ranges,
+   saved named cohorts across elections, comparison collections, source-pinned
+   report composer with reusable charts and structured datasets; test a
+   complete journalist/academic journey across multiple UK nations.
+4. Data expansion: verified same-boundary historical archive (1997, 2005 and
+   older results where the source allows), devolved and local elections with
+   explicitly distinct datasets/geographies, official deprivation and census
+   indicators with coverage and provenance, and staged primary-source polling
+   review with release notes. Verify reuse terms before paid redistribution.
+5. Production launch: integrate unpublished mobile work, legal/privacy and
+   licence terms, tax registration and receipt wording, support/recovery and
+   data export/deletion process, real Stripe live account configuration and
+   signed event checks. Obtain explicit approval for production release and
+   real charges; keep old Pages and custom-domain links functioning.
+
+### Preview configuration and release gate
+
+See `docs/billing-sandbox.md` for deployment settings and test requirements.
+The current code explicitly disables signup and billing on the production
+hostname, including the new custom domain. Do not relax those guards until the
+hosted sandbox and business release are signed off.

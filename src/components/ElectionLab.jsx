@@ -1,3 +1,4 @@
+import SwingSweep from './SwingSweep';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   ELECTION_LAB_ASSUMPTIONS,
@@ -326,6 +327,7 @@ export default function ElectionLab({
   state = EMPTY_STATE,
   onStateChange = NOOP,
   onAddToCompare = NOOP,
+  researchReleaseId, researchReleaseHash,
 }) {
   const integrityError = useMemo(() => checkedData(data), [data]);
   const model = useMemo(() => {
@@ -491,7 +493,12 @@ export default function ElectionLab({
     {section === 'guide' && <Guide journey={journey} stepIndex={stepIndex} step={step} steps={steps} change={applyLabState} />}
     {['systems', 'frame', 'national', 'region'].includes(activity) && <Allocation model={model} region={region}
       onRegion={(next) => applyLabState({ region: next })} guide={section === 'guide' ? (activity === 'region' ? 'region' : 'national') : undefined} />}
-    {['swing', 'sensitivity'].includes(activity) && <RegionalSwing model={model} result={sensitivity} config={sensitivityConfig} apply={applySensitivity} />}
+    {['swing', 'sensitivity'].includes(activity) && <>
+      <RegionalSwing model={model} result={sensitivity} config={sensitivityConfig} apply={applySensitivity} />
+      <details className="cohort-disclosure"><summary>Swing range experiment · Plus</summary>
+        <SwingSweep seats={data.declared.results} releaseId={researchReleaseId} hash={researchReleaseHash} />
+      </details>
+    </>}
     {activity === 'hull' && <HullCase caseRows={caseRows} onAddToCompare={onAddToCompare} />}
     {activity === 'bridge' && <YearBridge bridge={bridge} />}
     {activity === 'replay' && <section className="paper lab-section lab-historical-replay" id="lab-historical-replay">

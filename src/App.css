@@ -446,7 +446,7 @@ button svg, .link svg, .btn svg { width: 17px; height: 17px; }
 }
 @media (max-width: 500px) {
   :root { --gutter: 14px; }
-  .account-nav .nav-saved { display: none; }
+  .account-nav .nav-saved, .account-nav .nav-pricing { display: none; }
   .filter-toolbar .page-actions { gap: 4px; }
   .filter-toolbar .page-actions .btn { width: 38px; }
   .quick-filters .btn { font-size: 13px; }
