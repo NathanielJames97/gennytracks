@@ -125,7 +125,7 @@ export function averagePolls(polls, {
   const shares = Object.fromEntries([...parties].sort((a, b) => a.localeCompare(b, 'en-GB')).map((party) => {
     const values = includedPolls.map((poll) => {
       const entry = Object.entries(poll.shares || {}).find(([name]) => canonicalPollParty(name) === party);
-      return entry && Number.isFinite(Number(entry[1])) ? Number(entry[1]) : null;
+      return entry && entry[1] != null && entry[1] !== '' && Number.isFinite(Number(entry[1])) ? Number(entry[1]) : null;
     }).filter((value) => value !== null);
     return [party, {
       value: values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null,
@@ -165,7 +165,7 @@ export function buildScenarioFromPoll(poll, baseline, {
   let explicitOther = 0;
   Object.entries(poll.shares || {}).forEach(([name, raw]) => {
     const value = Number(raw);
-    if (!Number.isFinite(value) || value < 0) return;
+    if (raw == null || raw === '' || !Number.isFinite(value) || value < 0) return;
     const party = canonicalPollParty(name);
     if (party === 'Other') explicitOther += value;
     else if (party === 'SNP/Plaid Cymru') {

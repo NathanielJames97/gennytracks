@@ -1,14 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { browserSupportsWebAuthn, startAuthentication, startRegistration } from '@simplewebauthn/browser';
+import { ArrowLeft, ArrowRight, Bookmark, BookOpen, FileText, LockKeyhole, Search } from 'lucide-react';
 import './AccessPortal.css';
 
-async function readJsonResponse(response) {
-  const type = response.headers.get('content-type') || '';
-  if (!type.includes('application/json')) throw new Error('backend_unavailable');
-  const body = await response.json();
-  if (!response.ok) throw Object.assign(new Error(body.error || 'request_failed'), { status: response.status, body });
-  return body;
-}
+import { readJsonResponse } from '../lib/account-api';
 
 async function postJson(url, body = {}) {
   return readJsonResponse(await fetch(url, {
@@ -28,7 +23,7 @@ function messageFor(error, fallback) {
   return fallback;
 }
 
-export default function AccessPortal({ onNavigate }) {
+export default function AccessPortal({ onNavigate, onSignedOut }) {
   const [status, setStatus] = useState({ kind: 'loading' });
   const [message, setMessage] = useState('');
   const [pilotMessage, setPilotMessage] = useState('');
@@ -218,6 +213,7 @@ export default function AccessPortal({ onNavigate }) {
       await postJson('/api/auth/logout');
       setStatus({ kind: 'ready', account: { authenticated: false } });
       setPasskeys([]); setPilotMessage(''); setRecoveryCode('');
+      onSignedOut?.();
     } catch { setMessage('Sign-out could not reach the account service. Please try again.'); }
   }
 
@@ -225,7 +221,7 @@ export default function AccessPortal({ onNavigate }) {
     setPilotLoading(true); setPilotMessage('');
     try {
       await readJsonResponse(await fetch('/api/pilot/workspace', { credentials: 'same-origin', cache: 'no-store' }));
-      setPilotMessage('Your account has pilot access to the private saved-scenario workspace.');
+      setPilotMessage('Your account has access to private research saves.');
     } catch (error) {
       setPilotMessage(error.status === 403 ? 'This account does not currently have pilot access.'
         : error.status === 401 ? 'Sign in to check pilot access.'
@@ -235,69 +231,60 @@ export default function AccessPortal({ onNavigate }) {
 
   const account = status.kind === 'ready' ? status.account : null;
   const authenticated = Boolean(account?.authenticated);
+  const unavailable = status.kind === 'unavailable';
+  const invite = Boolean(inviteCode && !authenticated);
 
   return (
     <section className="access-portal">
-      <section className="access-hero">
-        <p className="eyebrow">Genny Tracks Election Lab</p>
-        <h2>Access for teaching and journalism</h2>
-        <p className="access-intro">Explore the public election atlas and the Election Lab's transparent, replayable scenarios. Pilot accounts can save named Election Lab scenarios privately. Broader teaching and newsroom workspaces are planned.</p>
-        <div className="access-badges" aria-label="Access availability">
-          <span className="access-badge is-open">Public atlas and Lab: open</span>
-          <span className="access-badge is-soon">Private pilot: by invitation</span>
-        </div>
-      </section>
-
+      <div className="tool-heading">
+        <div><button className="link back" onClick={() => onNavigate('overview')}><ArrowLeft /> Explore</button>
+          <h1>Account and access</h1></div>
+      </div>
       <div className="access-grid">
         <section className="access-card">
-          <p className="eyebrow">Purchase</p>
-          <h3>Private pilot access</h3>
-          <p>Private pilot access is by invitation. Creating an account does not grant pilot access; no plan or price has been set.</p>
-          <p className="access-coming">Coming soon</p>
-          <button className="access-primary" type="button" disabled aria-disabled="true">Purchase unavailable</button>
-          <p className="access-fineprint">There is no checkout, payment request, or subscription active on this page.</p>
-        </section>
-
-        <section className="access-card">
-          <p className="eyebrow">Account</p>
-          <h3>{authenticated ? 'Your account' : 'Invite-only account sign-in'}</h3>
+          <h2>{authenticated ? 'Your account' : unavailable ? 'Account service unavailable' :
+            invite ? 'Accept your private invitation' : 'Sign in'}</h2>
           {status.kind === 'loading' && <p role="status">Checking the account service.</p>}
           {status.kind === 'unavailable' && <>
-            <p>The account service is not configured for this deployment yet. Public atlas and Lab routes remain open.</p>
-            <button className="access-primary" type="button" disabled aria-disabled="true">Account setup pending</button>
+            <p role="status">This site could not connect to the account service. You can still search, compare results and save research on this device.</p>
+            {invite && <p>Your invitation needs an account-enabled site. Reopen the original invitation there.</p>}
+            <button className="btn primary" onClick={() => onNavigate('saved')}><Bookmark /> View saved research</button>
           </>}
           {status.kind === 'ready' && !authenticated && <>
-            <p>Accounts are created only from a single-use invitation for the exact email address. There is no public sign-up or payment. Invite holders choose a password; passkeys remain optional.</p>
+            {!invite && <p>Use the email address from your invitation, or sign in with a registered passkey.</p>}
+            {!invite && <>
             <form className="passkey-form" onSubmit={signInWithPassword}>
               <label><span>Email address</span><input type="email" autoComplete="username" maxLength={254} value={loginEmail} onChange={(event) => setLoginEmail(event.target.value)} required /></label>
               <label><span>Password</span><input type="password" autoComplete="current-password" maxLength={128} value={loginPassword} onChange={(event) => setLoginPassword(event.target.value)} required /></label>
               <button className="access-primary" type="submit" disabled={Boolean(busy)}>{busy === 'password-login' ? 'Signing in.' : 'Sign in with email and password'}</button>
             </form>
             <div className="access-actions">
-              <button className="access-primary" type="button" onClick={signIn} disabled={Boolean(busy)}>{busy === 'login' ? 'Waiting for passkey…' : 'Sign in with passkey'}</button>
-              <button className="access-secondary" type="button" onClick={() => setShowRecovery((value) => !value)}>Recover a passkey account</button>
+              <button className="access-secondary" type="button" onClick={signIn} disabled={Boolean(busy)}>{busy === 'login' ? 'Waiting for passkey…' : 'Sign in with passkey'}</button>
+              <button className="access-secondary" type="button" onClick={() => setShowRecovery((value) => !value)}>Recover an owner account</button>
             </div>
             {showRecovery && <form className="passkey-form" onSubmit={recoverOwner}>
               <label><span>One-time owner recovery code</span><input autoComplete="off" value={recoveryInput} onChange={(event) => setRecoveryInput(event.target.value)} required /></label>
               <button className="access-secondary" type="submit" disabled={Boolean(busy)}>{busy === 'recover' ? 'Waiting for passkey…' : 'Recover owner account'}</button>
               <p className="access-fineprint">This legacy recovery route works only for an owner who has a passkey and recovery code.</p>
             </form>}
+            </>}
             {inviteCode && <form className="passkey-form owner-setup" onSubmit={acceptInvite}>
-              <h4>Accept your private invitation</h4>
-              <p className="access-fineprint">Use the email address the invitation was created for. Choose a passphrase with at least 15 characters. Invite links expire after 7 days for pilot accounts and 24 hours for the initial owner.</p>
+              <p className="access-fineprint">Use the email address the invitation was created for. Choose a passphrase with at least 15 characters. Pilot invitations expire after 7 days. The first owner invitation expires after 24 hours.</p>
               <label><span>Invited email address</span><input type="email" autoComplete="email" maxLength={254} value={inviteEmail} onChange={(event) => setInviteEmail(event.target.value)} required /></label>
               <label><span>Your name</span><input autoComplete="name" maxLength={80} minLength={2} value={displayName} onChange={(event) => setDisplayName(event.target.value)} required /></label>
               <label><span>Choose a password</span><input type="password" autoComplete="new-password" minLength={15} maxLength={128} value={invitePassword} onChange={(event) => setInvitePassword(event.target.value)} required /></label>
               <label><span>Confirm password</span><input type="password" autoComplete="new-password" minLength={15} maxLength={128} value={invitePasswordConfirm} onChange={(event) => setInvitePasswordConfirm(event.target.value)} required /></label>
               <button className="access-primary" type="submit" disabled={Boolean(busy)}>{busy === 'accept-invite' ? 'Creating account.' : 'Accept invitation and sign in'}</button>
             </form>}
-            {account.ownerSetupAvailable && <form className="passkey-form owner-setup" onSubmit={createOwnerInvite}>
+            {invite && <button type="button" className="link" onClick={() => setInviteCode('')}>Already have an account? Sign in</button>}
+            {!invite && account.ownerSetupAvailable && <details><summary>Initial owner setup</summary>
+              <form className="passkey-form owner-setup" onSubmit={createOwnerInvite}>
               <h4>Set up the site owner invitation</h4>
               <p className="access-fineprint">Enter the exact owner email and the temporary server setup token. The app does not send email. The one-time link appears once; deliver it privately to that address. The recipient chooses their password.</p>
               <label><span>Owner email address</span><input type="email" autoComplete="off" maxLength={254} value={inviteEmail} onChange={(event) => setInviteEmail(event.target.value)} required /></label>
               <label><span>Temporary owner setup token</span><input type="password" autoComplete="off" value={setupToken} onChange={(event) => setSetupToken(event.target.value)} required /></label>
               <button className="access-secondary" type="submit" disabled={Boolean(busy)}>{busy === 'owner-invite' ? 'Creating invitation.' : 'Create one-time owner invite'}</button>
-            </form>}
+              </form></details>}
             {ownerInviteLink && <section className="passkey-list" aria-live="polite">
               <h4>Owner invitation link — shown once</h4>
               <label className="invite-link-label"><span>Copy this private link and deliver it to the intended email address</span><input readOnly value={ownerInviteLink} onFocus={(event) => event.target.select()} /></label>
@@ -311,6 +298,7 @@ export default function AccessPortal({ onNavigate }) {
               {account.pilotAccess?.expiresAt ? ' · expires ' + new Date(account.pilotAccess.expiresAt * 1000).toLocaleString() : ''}
             </p>
             <div className="access-actions">
+              {account.pilotAccess?.status === 'active' && <button className="btn primary" onClick={() => onNavigate('saved')}><Bookmark />Open saved research</button>}
               <button className="access-secondary" type="button" onClick={checkPilotAccess} disabled={pilotLoading}>{pilotLoading ? 'Checking…' : 'Check pilot workspace'}</button>
               <button className="access-secondary" type="button" onClick={addPasskey} disabled={Boolean(busy)}>{busy === 'add-passkey' ? 'Waiting for passkey…' : 'Add another passkey'}</button>
               <button className="access-secondary" type="button" onClick={signOut}>Sign out</button>
@@ -331,6 +319,17 @@ export default function AccessPortal({ onNavigate }) {
               <button className="access-secondary" type="button" onClick={rotateRecoveryCode} disabled={Boolean(busy)}>{busy === 'rotate-recovery' ? 'Rotating…' : 'Rotate recovery code'}</button>
             </section>}
           </>}
+          {message && <p className="access-feedback" role="status">{message}</p>}
+        </section>
+        <section className="access-guide">
+          <h2><LockKeyhole size={20} /> Private workspace</h2>
+          <p>Access is by invitation. Ask your organisation’s GennyTracks administrator for an invitation and an active pilot grant. Save up to 50 items under your own account.</p>
+          <ul>
+            <li><Search /><div><strong>Research</strong><p>Keep filtered maps, constituencies and notes with the data version you used.</p></div></li>
+            <li><FileText /><div><strong>Briefings</strong><p>Reopen selected seats, headlines and verification notes together.</p></div></li>
+            <li><BookOpen /><div><strong>Teaching and analysis</strong><p>Keep your model inputs private while preparing a public exercise or testing a scenario.</p></div></li>
+          </ul>
+          <button className="link" onClick={() => onNavigate('sources')}>Check source licences <ArrowRight /></button>
         </section>
       </div>
 
@@ -342,13 +341,11 @@ export default function AccessPortal({ onNavigate }) {
       </section>}
 
       <section className="access-open-note">
-        <h3>What remains open</h3>
-        <p>The atlas, declared election results, published 2019 notional results, public Election Lab scenarios, share links, and exports remain available without an account.</p>
-        <button className="access-secondary" type="button" onClick={() => onNavigate('overview')}>Return to the atlas</button>
+        <h2>Available without an account</h2>
+        <p>Explore all published results, create comparisons, download evidence and run classroom exercises. Device saves are visible to anyone using the same browser profile.</p>
+        <div className="row"><button className="btn" onClick={() => onNavigate('overview')}>Explore elections</button>
+          <button className="btn" onClick={() => onNavigate('discovery')}>Teaching tools</button></div>
       </section>
-      {message && <p className="access-feedback" role="status">{message}</p>}
     </section>
   );
 }
-
-export { readJsonResponse };

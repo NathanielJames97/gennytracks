@@ -1,252 +1,126 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { MapContainer, TileLayer, GeoJSON, useMap } from 'react-leaflet';
+import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import 'leaflet/dist/leaflet.css';
-
-import SeatList from './components/SeatList';
 import SeatPanel from './components/SeatPanel';
 import Overview from './components/Overview';
-import SimpleOverview from './components/SimpleOverview';
-import Correlate from './components/Correlate';
 import { CensusOverview } from './components/CensusPanel';
 import { resultRows, useDataFile, useDataFiles, useDataset, useResearchReplay } from './hooks/useData';
-import { MAP_MODES, colourFor, BANDS, NO_DATA, HELD, pct } from './lib/analysis';
-import { readShareState, writeShareState, downloadCsv } from './lib/share';
-import HistoryPanel from './components/HistoryPanel';
-import ComparePanel from './components/ComparePanel';
-import SimpleComparePanel from './components/SimpleComparePanel';
-import ComparisonMaps from './components/ComparisonMaps';
-import { UK_IRELAND_BOUNDS } from './lib/map-bounds';
-import ScenarioLab from './components/ScenarioLab';
-import PollingPanel from './components/PollingPanel';
-import BacktestPanel from './components/BacktestPanel';
+import { readShareState, writeShareState, downloadCsv, publicResearchUrl } from './lib/share';
 import { calculateBaselineShares, PARTY_SCENARIO_METHOD, simulatePartyShareScenario, isCompleteShareVector } from './lib/multi-party-scenario';
 import { canonicalPartyName } from './lib/parties.mjs';
-import ElectionLab from './components/ElectionLab';
-import DiscoveryPanel from './components/DiscoveryPanel';
-import AccessPortal from './components/AccessPortal';
-import AdminPortal from './components/AdminPortal';
-import PrivateScenarioLibrary from './components/PrivateScenarioLibrary';
 import { redactPrivateScenarioFromShare } from './lib/private-scenario';
+import { censusSeries, pairedSeries, resultMeasures } from './lib/census';
 import { compactScenarioForShare, expandScenarioFromShare, SCENARIO_SHARE_ENCODING } from './lib/scenario-share';
 import { ELECTION_LAB_MODEL_VERSION, ELECTION_LAB_RELEASE_ID } from './lib/election-lab.mjs';
-import { ELECTION_LAB_SENSITIVITY_VERSION } from './lib/election-lab-sensitivity.mjs';
-import { downloadElectionLabCsv, downloadElectionLabPng } from './lib/election-lab-export.mjs';
 import { buildComparison, filterComparisonPairs, DEFAULT_COMPARISON_FILTERS, COMPARISON_SORTS, comparisonAreas, downloadComparisonCsv } from './lib/comparison';
 import { filterComparisonChoices, resolveComparisonChoice } from './lib/comparison-compatibility';
 import { addResearchPlace } from './lib/research-workspace';
+
+import { ELECTION_LAB_SENSITIVITY_VERSION } from './lib/election-lab-sensitivity.mjs';
+import { Dialog, Header, Actions, TITLES, Toast } from './components/Workspace';
+import { PARTY_TOTALS_STATE, RESEARCH_METHODS } from './lib/research-methods.mjs';
+import { ResearchSession } from './lib/research-session';
+import { ArrowLeft, Download, LockKeyhole } from 'lucide-react';
+import AtlasMap, { mapModes } from './components/AtlasMap';
+import ExplorerFilters, { activeRanges } from './components/ExplorerFilters';
+import { readExplorerFilters, searchSeats, seatSearchIndex, selectSeats, summariseSeats } from './lib/explorer';
+import '@fontsource-variable/public-sans';
 import './App.css';
+import './tools.css';
 
-const SIMPLE_MODE_KEY = 'gennytracks-experience';
+const SeatList = lazy(() => import('./components/SeatList'));
+const ComparisonMaps = lazy(() => import('./components/ComparisonMaps'));
+const ElectionLab = lazy(() => import('./components/ElectionLab'));
+const ScenarioLab = lazy(() => import('./components/ScenarioLab'));
+const PollingPanel = lazy(() => import('./components/PollingPanel'));
+const BacktestPanel = lazy(() => import('./components/BacktestPanel'));
+const DiscoveryPanel = lazy(() => import('./components/DiscoveryPanel'));
+const ComparePanel = lazy(() => import('./components/ComparePanel'));
+const Correlate = lazy(() => import('./components/Correlate'));
+const AccessPortal = lazy(() => import('./components/AccessPortal'));
+const AdminPortal = lazy(() => import('./components/AdminPortal'));
+const PrivateScenarioLibrary = lazy(() => import('./components/PrivateScenarioLibrary'));
+const HistoryPanel = lazy(() => import('./components/HistoryPanel'));
+const Sources = lazy(() => import('./components/Sources'));
+const SavedResearch = lazy(() => import('./components/SavedResearch'));
 
-function initialSimpleMode() {
-  try {
-    return window.localStorage.getItem(SIMPLE_MODE_KEY) !== 'advanced';
-  } catch {
-    return true;
-  }
+const EXPLORER_VIEWS = ['overview', 'list', 'seat', 'history'];
+const YEAR_2024 = ['discovery', 'lab', 'census', 'correlate', 'scenario', 'polling', 'backtest'];
+const EMPTY = [];
+
+function Pending({ message = 'Loading results…' }) {
+  return <div role="status" className="pending"><span className="loader" />{message}</div>;
 }
 
-
-
-/** Fit the map to the UK and Ireland, rather than defaulting to [0,0] in the Atlantic. */
-function FitBounds({ electionId }) {
-  const map = useMap();
-  useEffect(() => { map.fitBounds(UK_IRELAND_BOUNDS); }, [map, electionId]);
-  return null;
-}
-
-/** Fly to a seat selected from the list or search. */
-function FlyToSeat({ seat }) {
-  const map = useMap();
-  useEffect(() => {
-    if (Array.isArray(seat?.centre)
-      && Number.isFinite(seat.centre[0]) && seat.centre[0] >= -90 && seat.centre[0] <= 90
-      && Number.isFinite(seat.centre[1]) && seat.centre[1] >= -180 && seat.centre[1] <= 180) {
-      map.flyTo(seat.centre, Math.max(map.getZoom(), 10), { duration: 0.6 });
-    }
-  }, [map, seat]);
-  return null;
-}
-
-/**
- * The map's shading fields live on the boundary feature properties. Lift the
- * ones the active mode needs so colourFor() can treat every mode uniformly.
- */
-function pickMetric(props, mode) {
-  switch (mode) {
-    case 'swing':
-      return {
-        resultType: props.resultType,
-        swingColour: props.swingColour,
-        swingFrom: props.swingFrom,
-      };
-    case 'share':
-      return { winnerShare: props.winnerShare };
-    case 'majority':
-      return { majority: props.majority };
-    case 'turnout':
-      return { turnout: props.turnout };
-    case 'census': {
-      // Values live on props.census (seat sub-record) rather than top-level.
-      const source = props.census || props;
-      const { deprived, minority, degree, noReligion } = source;
-      return { census: { deprived, minority, degree, noReligion } };
-    }
-    default:
-      return {};
-  }
-}
-
-function censusCoverageLabel(metric, summary) {
-  const countryCoverage = summary?.census?.countryCoverage;
-  if (!countryCoverage || !Object.keys(countryCoverage).length) return 'Coverage varies by country.';
-  const parts = Object.entries(countryCoverage).map(([country, seats]) => (
-    `${country}: ${metric.coverageByCountry?.[country] || 0}/${seats} seats`
-  ));
-  return `Coverage — ${parts.join(' · ')}.`;
-}
-
-/**
- * Swing mode is categorical: each colour is a party that lost seats, so the
- * legend lists them with counts rather than showing a value ramp.
- */
-function SwingLegend({ summary }) {
-  if (summary?.isNotional) {
-    return <p className="legend-note">Swing is unavailable for notional party totals.</p>;
-  }
-  const rows = (summary?.swings ?? []).slice(0, 8);
-  return (
-    <div className="swing-legend">
-      <p className="legend-note">Coloured by the party that lost the seat.</p>
-      <ul className="legend">
-        {rows.map((s) => {
-          const colour = summary.parties.find((p) => p.party === s.from)?.colour;
-          return (
-            <li key={`${s.to}-${s.from}`}>
-              <span className="swatch-chip" style={{ background: colour }} aria-hidden="true" />
-              {s.from} → {s.to} <strong>{s.count}</strong>
-            </li>
-          );
-        })}
-        <li>
-          <span className="swatch-chip" style={{ background: HELD }} aria-hidden="true" />
-          Held
-        </li>
-      </ul>
-    </div>
-  );
-}
-
-function ModeLegend({ mode, summary, election, projected = false }) {
-  if (mode === 'majority' && election?.marginDataAvailable === false) return <p className="legend-note">Winning margins are not available for this source.</p>;
-  if (mode === 'winner' && election?.candidateDataGranularity === 'party-aggregate') return <p className="legend-note">Colour shows the leading reported party group; smaller parties are grouped together.</p>;
-  if (mode === 'swing' && election?.candidateDataGranularity === 'party-aggregate' && !summary?.isNotional) return <p className="legend-note">Seat gains are not included in this party-group source.</p>;
-  if (mode === 'winner') {
-    if (projected) return <p className="legend-note">Shaded by projected winners inside the scenario geography; seats outside it retain declared winners.</p>;
-    return <p className="legend-note">Shaded by the party that won the seat.</p>;
-  }
-  if (mode === 'swing') {
-    return <SwingLegend summary={summary} />;
-  }
-  if (mode?.startsWith('census:')) {
-    const metric = summary?.census?.metrics?.find((m) => `census:${m.seatKey}` === mode);
-    if (!metric) return null;
-    return (
-      <div>
-        <p className="legend-note">{metric.hint}. {censusCoverageLabel(metric, summary)}</p>
-        <ul className="legend">
-          {metric.domain.map((d, i) => {
-            const lo = metric.domain[0] + ((metric.domain[1] - metric.domain[0]) * i) / 4;
-            const hi = metric.domain[0] + ((metric.domain[1] - metric.domain[0]) * (i + 1)) / 4;
-            return (
-              <li key={i}>
-                <span
-                  className="swatch-chip"
-                  style={{ background: colourFor({ census: { [metric.seatKey]: (lo + hi) / 2 }, censusMetric: metric.seatKey, censusDomain: metric.domain }, 'census') }}
-                  aria-hidden="true"
-                />
-                {pct(lo, 0)}–{pct(hi, 0)}
-              </li>
-            );
-          })}
-          <li>
-            <span className="swatch-chip" style={{ background: NO_DATA }} aria-hidden="true" />
-            No census
-          </li>
-        </ul>
-      </div>
-    );
-  }
-  const bands = BANDS[mode] || [];
-  const sample = mode === 'majority'
-    ? [
-      { label: '15', seat: { majority: 15 } },
-      { label: '1,500', seat: { majority: 1500 } },
-      { label: '5,000', seat: { majority: 5000 } },
-      { label: '20,000', seat: { majority: 20000 } },
-    ]
-    : bands.map((b) => ({ label: b.label, seat: { [mode === 'share' ? 'winnerShare' : 'turnout']: (b.from + b.to) / 2 } }));
-
-  return (
-    <ul className="legend">
-      {sample.map((s) => (
-        <li key={s.label}>
-          <span className="swatch-chip" style={{ background: colourFor(s.seat, mode) }} aria-hidden="true" />
-          {s.label}
-        </li>
-      ))}
-      <li>
-        <span className="swatch-chip" style={{ background: NO_DATA }} aria-hidden="true" />
-        No data
-      </li>
-    </ul>
-  );
-}
-
-function SimpleFeaturePanel({ title, description, children }) {
-  return (
-    <section className="simple-feature-panel">
-      <p className="eyebrow">Analysis tool</p>
-      <h2>{title}</h2>
-      <p>{description}</p>
-      <details className="simple-feature-disclosure">
-        <summary>Show {title.toLowerCase()} controls and results</summary>
-        <div>{children}</div>
-      </details>
-    </section>
-  );
-}
+const currentPath = () => window.location.pathname + window.location.search;
 
 export default function App() {
-  const [routeState] = useState(readShareState);
+  // Opening another study starts with its own state, including on Back.
+  // Private notes and projections must never follow a public navigation.
+  const [session, setSession] = useState({ version: 0 });
+  const start = (row, view) => setSession((prev) => ({ version: prev.version + 1, row, view }));
+  return <Workspace key={session.version} initialItem={session.row} initialView={session.view} start={start} />;
+}
+
+function Workspace({ initialItem, initialView, start }) {
+  const [item, setItem] = useState(initialItem?.id ? initialItem : null);
+  const [routeState] = useState(() => initialItem?.state || (initialView ? { view: initialView } : readShareState()));
+  const lastRoute = useRef(null);
+  const address = useRef(currentPath());
+  useEffect(() => {
+    // Following an in-page anchor (including Skip to content) must not
+    // restart a private study or throw away unsaved changes.
+    const restore = () => { if (address.current !== currentPath()) start(); };
+    window.addEventListener('popstate', restore);
+    return () => window.removeEventListener('popstate', restore);
+  }, [start]);
+  const [lesson, setLesson] = useState(() => routeState.classMethod || routeState.classSessionMethod ? 'assignment'
+    : ['studio', 'trail'].includes(routeState.lesson) ? routeState.lesson : 'round');
   const [discoveryDate, setDiscoveryDate] = useState(routeState.discoveryDate || new Date().toISOString().slice(0, 10));
   const [pinnedDataReleaseId, setPinnedDataReleaseId] = useState(routeState.dataRelease || null);
   const [pinnedDataReleaseHash, setPinnedDataReleaseHash] = useState(routeState.dataHash || null);
-  const [storyDraft, setStoryDraft] = useState({ question: '', caption: '', altText: '' });
-  const [simpleMode, setSimpleMode] = useState(initialSimpleMode);
+  const [storyDraft, setStoryDraft] = useState(routeState.researchDraft || { question: '', caption: '', altText: '' });
+  const [filters, setFilters] = useState(() => readExplorerFilters(routeState.filters || routeState));
+  const [highlight, setHighlight] = useState('');
+  const [page, setPage] = useState(0);
+  const [saveOpen, setSaveOpen] = useState(false);
+  const [backView, setBackView] = useState(initialItem ? 'saved' : 'overview');
   const [requestedElectionId, setRequestedElectionId] = useState(routeState.election || '2024');
   const [mode, setMode] = useState(routeState.mode || 'winner');
   const [partyFilter, setPartyFilter] = useState(routeState.party || null);
   const [regionFilter, setRegionFilter] = useState(routeState.region || null);
   const [selectedId, setSelectedId] = useState(routeState.seat || null);
   const [query, setQuery] = useState(routeState.q || '');
-  const [tab, setTab] = useState([
-    'overview', 'census', 'correlate', 'seat', 'history', 'compare', 'scenario', 'polling', 'backtest', 'list', 'lab', 'discovery', 'access', 'admin',
-  ].includes(routeState.view) ? routeState.view : 'overview');
+  const [tab, setTab] = useState(Object.hasOwn(TITLES, routeState.view) ? routeState.view : routeState.seat ? 'seat' : 'overview');
+  const isCensus = ['census', 'correlate'].includes(tab);
+  const [analysisState, setAnalysisState] = useState(() => Object.fromEntries(
+    ['pollArea', 'pollDays', 'pollster', 'pollParty', 'testYear', 'testInput', 'testMethod', 'scenarioView']
+      .map((key) => [key, routeState[key]])));
+  const updateAnalysis = (next) => setAnalysisState((prev) => ({ ...prev, ...next }));
+  const [pollDate, setPollDate] = useState(routeState.pollDate);
+  const [resultMeasure, setResultMeasure] = useState(routeState.resultMeasure || 'turnout');
+  const isExplorer = EXPLORER_VIEWS.includes(tab);
+  const isSeat = ['seat', 'history'].includes(tab);
   const accountTab = tab === 'access' || tab === 'admin';
-  const [compareId, setCompareId] = useState(routeState.compare || '2019-notional-2024');
+  const [compareId, setCompareId] = useState(routeState.compare || (requestedElectionId === '2024' ? '2019-notional-2024' : ''));
+  const [compareMeasure, setCompareMeasure] = useState(routeState.compareMeasure === 'votes' ? 'votes' : 'seats');
+  const [comparisonView, setComparisonView] = useState(() =>
+    ['overview', 'seats', 'brief'].includes(routeState.compareView) ? routeState.compareView
+      : routeState.compareSeats?.length ? 'brief' : 'overview');
+  const [returnElectionId, setReturnElectionId] = useState(null);
   const activeDataset = useDataset(requestedElectionId);
   const activeReleasePointer = useDataFile('research-release.json');
   const activeDataReleaseId = activeReleasePointer.data?.releaseId || null;
   const activeDataReleaseHash = activeReleasePointer.data?.contentHash || null;
-  const replayEnabled = ['compare', 'discovery'].includes(tab);
+  const pinnedReleaseMismatch = Boolean((pinnedDataReleaseId && activeDataReleaseId && pinnedDataReleaseId !== activeDataReleaseId)
+    || (pinnedDataReleaseHash && activeDataReleaseHash && pinnedDataReleaseHash !== activeDataReleaseHash));
+  const replayEnabled = ['compare', 'discovery'].includes(tab) || ((isExplorer || isCensus) && pinnedReleaseMismatch);
   const replayReleaseId = pinnedDataReleaseId || activeDataReleaseId;
   const replayReleaseHash = pinnedDataReleaseId && pinnedDataReleaseId !== activeDataReleaseId
     ? pinnedDataReleaseHash : pinnedDataReleaseHash || activeDataReleaseHash;
   const researchReplay = useResearchReplay(
     replayEnabled, replayReleaseId, replayReleaseHash,
     tab === 'discovery' ? '2024' : requestedElectionId,
-    tab === 'discovery' ? '2019-notional-2024' : compareId,
+    tab === 'discovery' ? '2019-notional-2024' : tab === 'compare' ? compareId : null,
   );
   const replayData = researchReplay.status === 'ready' ? researchReplay.data : null;
   const dossierReplayRequest = useResearchReplay(
@@ -264,9 +138,7 @@ export default function App() {
     seats: resultRows(replayData.seats), summary: replayData.summary, boundaries: replayData.boundaries,
     status: 'ready', error: null,
   } : null;
-  const activeViewDataset = replayEnabled
-    ? replayDataset || { ...activeDataset, status: 'loading', error: null }
-    : activeDataset;
+  const activeViewDataset = replayDataset || activeDataset;
   const { manifest, election, electionId, seats, summary, boundaries, status, error } = activeViewDataset;
   const shareElectionId = tab === 'discovery' ? '2024' : replayEnabled ? (replayData?.election.id || requestedElectionId) : (electionId || requestedElectionId);
   const discoverySeats = replayData ? resultRows(replayData.seats) || [] : [];
@@ -275,16 +147,14 @@ export default function App() {
   const discoveryStatus = tab !== 'discovery' ? 'idle'
     : researchReplay.status === 'ready' ? 'ready'
       : ['archive-unavailable', 'invalid-release', 'invalid-data'].includes(researchReplay.status) ? 'error' : 'loading';
-  const pinnedReleaseMismatch = Boolean((pinnedDataReleaseId && activeDataReleaseId && pinnedDataReleaseId !== activeDataReleaseId)
-    || (pinnedDataReleaseHash && activeDataReleaseHash && pinnedDataReleaseHash !== activeDataReleaseHash));
-  const releaseSensitiveTab = ['compare', 'discovery', 'lab', 'scenario', 'backtest'].includes(tab);
+  const releaseSensitiveTab = ['compare', 'discovery', 'lab', 'scenario', 'polling', 'backtest'].includes(tab);
   const [labState, setLabState] = useState(() => routeState.lab || {
     releaseId: ELECTION_LAB_RELEASE_ID,
     modelVersion: ELECTION_LAB_MODEL_VERSION,
     assumptionSetId: ELECTION_LAB_MODEL_VERSION,
     region: 'UK',
   });
-  const [privateLabState, setPrivateLabState] = useState(false);
+  const [privateMode, setPrivateMode] = useState(Boolean(initialItem && !initialItem.local));
   const labFileRequests = tab === 'lab' ? [
     { id: 'manifest', path: 'lab-releases/v1/manifest.json' },
     { id: 'declared', path: 'lab-releases/v1/2024.json' },
@@ -292,12 +162,11 @@ export default function App() {
     { id: 'geometry', path: 'lab-releases/v1/2024-boundaries.geojson' },
   ] : [];
   const labFiles = useDataFiles(labFileRequests);
-  const [comparisonDetailsOpen, setComparisonDetailsOpen] = useState(false);
   const [compareSelectedIds, setCompareSelectedIds] = useState(() => routeState.compareSeats || []);
   const [compatibleComparisonsOnly, setCompatibleComparisonsOnly] = useState(routeState.compareCompatible === '1');
   const [comparisonFilters, setComparisonFilters] = useState({
     ...DEFAULT_COMPARISON_FILTERS, area: routeState.compareArea || '',
-    changesOnly: routeState.compareChanges !== '0', query: routeState.compareQuery || '',
+    changesOnly: routeState.view === 'compare' && routeState.compareChanges !== '0', query: routeState.compareQuery || '',
     sort: COMPARISON_SORTS[routeState.compareSort] ? routeState.compareSort : 'name',
   });
   const [scenario, setScenario] = useState(() => routeState.scenario || {
@@ -326,20 +195,13 @@ export default function App() {
   const scenarioReplayRestoreAttempted = useRef(false);
   const legacyScenarioConverted = useRef(Boolean(routeState.scenario?.requestedShares));
   const [projection, setProjection] = useState(routeState.projection === '1');
-  const regionFilterRef = useRef(regionFilter);
-  const partyFilterRef = useRef(partyFilter);
-  const queryRef = useRef(query);
-  const projectionAvailableRef = useRef(false);
-  const seatsByIdRef = useRef(new Map());
-  const scenarioSeatsByIdRef = useRef(new Map());
-  regionFilterRef.current = regionFilter;
-  partyFilterRef.current = partyFilter;
-  queryRef.current = query;
+  const [manualCopy, setManualCopy] = useState('');
   const [shareStatus, setShareStatus] = useState('');
   const [scenarioShareError, setScenarioShareError] = useState('');
   const scenarioDescriptor = manifest?.elections?.find((item) => item.id === '2024') || null;
   const scenarioFile = useDataFile((['scenario', 'polling'].includes(tab) && electionId !== '2024') ? scenarioDescriptor?.resultsFile : null);
-  const scenarioBaseSeats = electionId === '2024' ? seats : resultRows(scenarioFile.data);
+  const scenarioBaseSeats = projection || tab === 'scenario' || tab === 'polling' || routeState.scenario || routeState.swing
+    ? electionId === '2024' ? seats : resultRows(scenarioFile.data) : null;
   const scenarioBaselineSet = useMemo(() => {
     const seatsForScenario = scenarioBaseSeats || [];
     const byGeography = Object.fromEntries(['GB', 'UK', 'NI'].map((geography) => [
@@ -381,6 +243,8 @@ export default function App() {
   const scenarioGeography = scenario.geography || 'GB';
   const scenarioBaseline = scenarioBaselineSet.byGeography[scenarioGeography] || scenarioBaselineSet.byGeography.GB;
   const pollsFile = useDataFile(['polling', 'backtest', 'lab', 'compare'].includes(tab) ? 'polls.json' : null);
+  const snapshotDate = pollDate || pollsFile.data?.updatedAt;
+  const analysisProps = { options: analysisState, update: updateAnalysis };
   const backtestIds = ['2010', '2015', '2017', '2019', '2019-notional-2024', '2024'];
   const backtestRequests = tab === 'backtest' ? backtestIds.map((id) => {
     const item = manifest?.elections?.find((row) => row.id === id);
@@ -388,10 +252,14 @@ export default function App() {
   }).filter(Boolean) : [];
   const backtestFiles = useDataFiles(backtestRequests);
   const scenarioShares = scenario.requestedShares || scenarioBaseline.shares;
-  const scenarioComplete = isCompleteShareVector(scenarioShares, Object.keys(scenarioBaseline.shares));
+  const scenarioParties = Object.keys(scenarioBaseline.shares);
+  const scenarioComplete = isCompleteShareVector(scenarioShares, scenarioParties)
+    && Object.values(scenario.regionalShares || {}).every((shares) => isCompleteShareVector(shares, scenarioParties));
   const scenarioProjection = useMemo(() => {
+    if (!projection && tab !== 'scenario') return { seats: EMPTY, error: '' };
     if (!scenarioReplayReady) return { seats: [], error: 'Waiting for the pinned scenario inputs to load.' };
     if (scenarioReplayError) return { seats: [], error: scenarioReplayError };
+    if (!scenarioComplete) return { seats: [], error: 'Enter complete party shares totalling 100% before applying this scenario.' };
     try {
       return {
         seats: simulatePartyShareScenario(scenarioBaseSeats || [], {
@@ -408,10 +276,10 @@ export default function App() {
     } catch (error) {
       return { seats: [], error: error.message || 'The selected allocation method could not fit these inputs.' };
     }
-  }, [scenarioReplayReady, scenarioReplayError, scenarioBaseSeats, scenarioShares, scenarioBaseline, scenarioGeography, scenario.regionalShares, scenario.seatOverrides, scenario.method, scenarioBaselineSet.regional]);
+  }, [projection, tab, scenarioComplete, scenarioReplayReady, scenarioReplayError, scenarioBaseSeats, scenarioShares, scenarioBaseline, scenarioGeography, scenario.regionalShares, scenario.seatOverrides, scenario.method, scenarioBaselineSet.regional]);
   const scenarioSeats = scenarioProjection.seats;
   const scenarioError = scenarioProjection.error;
-  const projectionAvailable = projection && !scenarioError;
+  const projectionAvailable = projection && !scenarioError && electionId === '2024' && Boolean(scenarioSeats.length);
 
   useEffect(() => {
     if (legacyScenarioConverted.current || !Object.keys(scenarioBaseline.shares || {}).length) return;
@@ -451,112 +319,90 @@ export default function App() {
     : [];
   const historyCrosswalkFiles = useDataFiles(historyCrosswalkDescriptors.map(({ id, file }) => ({ id, path: file })));
   const comparisonDescriptor = manifest?.elections?.find((item) => item.id === compareId) || null;
-  const comparisonSeatsFile = useDataFile(tab === 'compare' && !replayEnabled ? comparisonDescriptor?.resultsFile : null);
-  const comparisonBoundariesFile = useDataFile(
-    tab === 'compare' && !replayEnabled && comparisonDescriptor?.boundarySetId !== election?.boundarySetId
-      ? comparisonDescriptor?.boundariesFile : null,
-  );
-  const comparisonBoundaries = replayData?.comparisonBoundaries
-    || (comparisonDescriptor?.boundarySetId === election?.boundarySetId ? boundaries : comparisonBoundariesFile.data);
 
-  const comparisonSeats = replayData?.comparisonSeats ? resultRows(replayData.comparisonSeats) : resultRows(comparisonSeatsFile.data);
+  const comparisonBoundaries = replayData?.comparisonBoundaries;
+  const comparisonSeats = resultRows(replayData?.comparisonSeats);
+  const comparisonError = researchReplay.status === 'ready' ? null : researchReplay.message;
   const comparisonModel = useMemo(() => buildComparison(seats, comparisonSeats, election, comparisonDescriptor, comparisonFilters.area),
     [seats, comparisonSeats, election, comparisonDescriptor, comparisonFilters.area]);
   const comparisonPairs = useMemo(() => filterComparisonPairs(comparisonModel.pairs, comparisonFilters), [comparisonModel, comparisonFilters]);
-  const comparisonVisibleIds = useMemo(() => new Set(comparisonPairs.map((pair) => pair.current.id)), [comparisonPairs]);
-  const comparisonError = replayData ? null : comparisonSeatsFile.error || comparisonBoundariesFile.error;
+  const comparisonSection = comparisonModel.sameBoundaries ? comparisonView : 'overview';
+  // A report may include seats from more than one area. Scope the maps and
+  // list by the current area without losing existing briefing selections.
+  const allPairs = useMemo(() => comparisonFilters.area && comparisonModel.sameBoundaries
+    ? buildComparison(seats, comparisonSeats, election, comparisonDescriptor).pairs : comparisonModel.pairs,
+    [seats, comparisonSeats, election, comparisonDescriptor, comparisonModel, comparisonFilters.area]);
+  const briefPairs = useMemo(() => compareSelectedIds.map((id) => allPairs.find(({ current }) => current.id === id)).filter(Boolean),
+    [allPairs, compareSelectedIds]);
   useEffect(() => {
     if (comparisonSeats && comparisonFilters.area && !comparisonAreas(seats, comparisonSeats).includes(comparisonFilters.area)) {
       setComparisonFilters((value) => ({ ...value, area: '' }));
     }
   }, [seats, comparisonSeats, comparisonFilters.area]);
 
-  const setSelected = useCallback((seat) => setSelectedId(seat?.id || null), []);
 
-  /**
-   * Census metrics become map modes too, declared in the generated summary so
-   * the UI never hardcodes which ONS tables were loaded.
-   */
-  const censusModes = useMemo(() => [
-    ...MAP_MODES,
-    ...(summary?.census?.metrics ?? []).map((m) => ({
-      id: `census:${m.seatKey}`,
-      label: m.label,
-      hint: `${m.hint}. ${censusCoverageLabel(m, summary)}`,
-      metric: m,
-    })),
-  ], [summary]);
-
-  // Resolve a "census:deprived" mode id down to the seatKey and domain it needs.
-  const activeCensus = useMemo(() => {
-    if (!mode?.startsWith('census:')) return null;
-    const seatKey = mode.slice('census:'.length);
-    return summary?.census?.metrics?.find((m) => m.seatKey === seatKey) ?? null;
-  }, [mode, summary]);
-
-  // react-leaflet's <GeoJSON> creates its L.GeoJSON internally and does not
-  // forward a ref to it, so keep our own id -> layer map. That lets mode and
-  // filter changes restyle 650 polygons in place rather than re-parsing them.
-  const layersRef = useRef(new Map());
-  const layerElectionRef = useRef(null);
-
-  const seatsById = useMemo(() => {
-    const map = new Map();
-    if (seats) seats.forEach((s) => map.set(s.id, s));
-    return map;
-  }, [seats]);
-
-  const selectedRecord = selectedId ? seatsById.get(selectedId) : null;
-  seatsByIdRef.current = seatsById;
-
-  // Per-seat display centre, so selecting a seat from the list can fly the map
-  // to it. Computed from the boundary geometry, which is already simplified.
-  const centres = useMemo(() => {
-    const map = new Map();
-    if (!boundaries) return map;
-    for (const f of boundaries.features) {
-      const polys = f.geometry.type === 'Polygon' ? [f.geometry.coordinates] : f.geometry.coordinates;
-      let sx = 0; let sy = 0; let n = 0;
-      for (const poly of polys) {
-        for (const ring of poly) {
-          for (const [lon, lat] of ring) { sx += lon; sy += lat; n += 1; }
-        }
-      }
-      if (n) map.set(f.properties.id, [sy / n, sx / n]);
-    }
-    return map;
-  }, [boundaries]);
-  const selected = useMemo(() => (
-    selectedRecord ? { ...selectedRecord, centre: centres.get(selectedRecord.id) } : null
-  ), [selectedRecord, centres]);
-
-  const scenarioSeatsById = useMemo(() => new Map((scenarioSeats || []).map((seat) => [seat.id, seat])), [scenarioSeats]);
-  scenarioSeatsByIdRef.current = scenarioSeatsById;
-  projectionAvailableRef.current = projectionAvailable;
+  const projectedSeats = useMemo(() => scenarioSeats.map((s) => ({
+    ...s,
+    resultType: s.scenarioWinnerChanged ? 'gain' : 'hold',
+    gainedFrom: s.scenarioWinnerChanged ? s.scenarioBaselineParty : null,
+    result: s.scenarioWinnerChanged ? 'Gain from ' + s.scenarioBaselineParty : 'Hold',
+  })), [scenarioSeats]);
+  const displaySeats = projectionAvailable ? projectedSeats : seats || EMPTY;
+  const metrics = summary?.census?.metrics || EMPTY;
+  const modes = useMemo(() => mapModes(election || {}, metrics), [election, metrics]);
+  const seatsById = useMemo(() => new Map((seats || EMPTY).map((s) => [s.id, s])), [seats]);
+  const selected = isSeat ? seatsById.get(selectedId) : null;
+  const scenarioSeat = projectionAvailable ? displaySeats.find((s) => s.id === selectedId) : null;
+  const index = useMemo(() => seatSearchIndex(displaySeats), [displaySeats]);
+  const search = useMemo(() => searchSeats(index, query, filters.searchIn), [index, query, filters.searchIn]);
+  const measure = metrics.find((item) => item.seatKey === filters.measure);
+  const unfiltered = useMemo(() => summariseSeats(displaySeats, summary, projectionAvailable), [displaySeats, summary, projectionAvailable]);
+  const scoped = Boolean(partyFilter || regionFilter || search.ids || activeRanges(filters, measure).some(Boolean));
+  const listSeats = useMemo(() => selectSeats(displaySeats, {
+    party: partyFilter, region: regionFilter, filters, search, mode, metric: measure,
+  }), [displaySeats, partyFilter, regionFilter, filters, search, mode, measure]);
+  const results = useMemo(() => scoped ? summariseSeats(listSeats, summary, projectionAvailable) : unfiltered,
+    [scoped, listSeats, summary, projectionAvailable, unfiltered]);
+  const censusMetric = metrics.find((m) => mode === 'census:' + m.seatKey) || measure || metrics[0];
+  const outcomes = resultMeasures(isCensus ? unfiltered.parties : []);
+  const outcome = tab === 'correlate' ? outcomes.find((item) => item.key === resultMeasure) || outcomes[0] : null;
+  const points = isCensus ? pairedSeries(censusSeries(censusMetric, listSeats), outcome) : [];
+  const state = { mode, party: partyFilter, region: regionFilter, filters, query };
 
   useEffect(() => {
+    if (status !== 'ready' || (replayEnabled && !replayData)) return;
     if (electionId && electionId !== requestedElectionId) setRequestedElectionId(electionId);
-    if (status !== 'ready') return;
-    if (selectedId && !seatsById.has(selectedId)) setSelectedId(null);
-    if (partyFilter && !summary?.parties?.some((party) => party.party === partyFilter)) setPartyFilter(null);
-    if (regionFilter && !summary?.regions?.some((region) => region.region === regionFilter)) setRegionFilter(null);
-    const supportedMode = MAP_MODES.some((item) => item.id === mode)
-      || summary?.census?.metrics?.some((metric) => `census:${metric.seatKey}` === mode);
-    if (!supportedMode) setMode('winner');
-    if (['census', 'correlate'].includes(tab) && !summary?.census?.metrics?.length) setTab('overview');
-    const nextComparison = resolveComparisonChoice(manifest?.elections || [], election, compareId, compatibleComparisonsOnly);
-    if (compareId !== nextComparison) setCompareId(nextComparison);
-  }, [electionId, requestedElectionId, status, selectedId, seatsById, partyFilter, regionFilter, summary, mode, tab, compareId, manifest, election, compatibleComparisonsOnly]);
+    if (isSeat && !selected) { setSelectedId(null); setTab('overview'); }
+    if (partyFilter && !displaySeats.some((s) => s.partyGroup === partyFilter)) setPartyFilter(null);
+    if (regionFilter && !displaySeats.some((s) => s.region === regionFilter || s.country === regionFilter)) setRegionFilter(null);
+    if (!modes.some((item) => item.id === mode)) setMode('winner');
+    if (filters.measure && !measure) setFilters((old) => readExplorerFilters({ ...old, measure: '' }));
+    const next = resolveComparisonChoice(manifest?.elections || [], election, compareId, compatibleComparisonsOnly);
+    if (tab === 'compare' && compareId !== next) setCompareId(next);
+  }, [electionId, requestedElectionId, status, isSeat, selected, displaySeats, partyFilter, regionFilter, modes, mode,
+    tab, compareId, manifest, election, compatibleComparisonsOnly, filters, measure, replayData, replayEnabled]);
 
   useEffect(() => {
-    if (!['lab', 'discovery'].includes(tab)) return;
-    if (requestedElectionId !== '2024') {
+    if (YEAR_2024.includes(tab) && requestedElectionId !== '2024') {
       setRequestedElectionId('2024');
       setSelectedId(null);
       setProjection(false);
     }
+    setHighlight('');
+    setSaveOpen(false);
+    document.getElementById('content')?.scrollTo?.(0, 0);
   }, [tab, requestedElectionId]);
 
+  useEffect(() => {
+    document.title = privateMode ? 'Private session | GennyTracks'
+      : (selected?.name || TITLES[tab]) + (isExplorer && election ? ' · ' + election.label : '') + ' | GennyTracks';
+  }, [tab, selected, election, isExplorer, privateMode]);
+
+  useEffect(() => {
+    if (!shareStatus) return undefined;
+    const timer = setTimeout(() => setShareStatus(''), 3200);
+    return () => clearTimeout(timer);
+  }, [shareStatus]);
   useEffect(() => {
     if (!pinnedDataReleaseId && activeDataReleaseId) setPinnedDataReleaseId(activeDataReleaseId);
     if (!pinnedDataReleaseHash && activeDataReleaseHash
@@ -564,9 +410,19 @@ export default function App() {
   }, [pinnedDataReleaseId, activeDataReleaseId, pinnedDataReleaseHash, activeDataReleaseHash]);
 
   useEffect(() => {
+    if (privateMode) {
+      writeShareState(redactPrivateScenarioFromShare({ view: tab }, true));
+      lastRoute.current = null;
+      address.current = currentPath();
+      return;
+    }
     const includeScenario = tab === 'scenario' || projection;
     if (includeScenario && (!scenarioReplayReady || scenarioReplayError)) {
       setScenarioShareError(scenarioReplayError || 'The pinned scenario is still loading; try sharing again when it is ready.');
+      return;
+    }
+    if (includeScenario && !scenarioComplete) {
+      setScenarioShareError('Complete the party shares before copying this scenario.');
       return;
     }
     const compactScenario = includeScenario ? compactScenarioForShare(scenario, {
@@ -581,139 +437,102 @@ export default function App() {
       return;
     }
     setScenarioShareError('');
+    const includeFilters = isExplorer || isCensus;
     const shareState = {
-      election: shareElectionId, mode, party: partyFilter, seat: selectedId,
-      region: regionFilter,
-      view: tab, compare: tab === 'compare' ? compareId : null, query,
-      compareSeats: tab === 'compare' ? compareSelectedIds : null,
-      compareCompatible: compatibleComparisonsOnly,
+      ...analysisState, pollDate: snapshotDate,
+      resultMeasure: outcome?.key,
+      election: shareElectionId, seat: isSeat ? selectedId : null,
+      ...(includeFilters ? { mode, party: partyFilter, region: regionFilter, filters, query } : {}),
+      view: tab, compare: tab === 'compare' ? compareId : null,
+      compareSeats: ['compare', 'list'].includes(tab) ? compareSelectedIds : null,
+      compareCompatible: tab === 'compare' && compatibleComparisonsOnly,
+      compareView: comparisonView, compareMeasure,
       swingParty: tab === 'scenario' || projection ? scenario.party : null,
       swing: tab === 'scenario' || projection ? scenario.swing : null,
       scenario: includeScenario ? compactScenario.value : null,
       lab: tab === 'lab' ? labState : null,
       dataReleaseId: effectiveDataReleaseId,
       dataReleaseHash: effectiveDataReleaseHash,
+      lesson, assignment: routeState,
       discoveryDate: tab === 'discovery' ? discoveryDate : null,
       projection: projectionAvailable, comparisonFilters: tab === 'compare' ? comparisonFilters : null,
     };
-    writeShareState(privateLabState ? redactPrivateScenarioFromShare(shareState, true) : shareState);
-  }, [shareElectionId, requestedElectionId, mode, partyFilter, regionFilter, selectedId, tab, compareId, query, scenario, projection, projectionAvailable, comparisonFilters, compatibleComparisonsOnly, compareSelectedIds, labState, privateLabState, effectiveDataReleaseId, effectiveDataReleaseHash, discoveryDate, scenarioBaselineSet, scenarioBaseSeats, scenarioReplayReady, scenarioReplayError]);
+    // Back/Forward navigates pages and constituencies without replaying every keystroke.
+    const subpage = { discovery: lesson, compare: comparisonView,
+      lab: labState.section || (labState.journey ? 'guide' : 'systems'),
+      scenario: analysisState.scenarioView || (scenario.electionNight ? 'night' : 'shares') }[tab];
+    const route = [tab, subpage, isSeat ? selectedId : ''].join('/');
+    writeShareState(shareState, Boolean(lastRoute.current && lastRoute.current !== route));
+    lastRoute.current = route;
+    address.current = currentPath();
+  }, [routeState, lesson, analysisState, snapshotDate, filters, isExplorer, isSeat, isCensus, outcome?.key, shareElectionId, requestedElectionId, mode, partyFilter, regionFilter, selectedId, tab, compareId, query, scenario, scenarioComplete, projection, projectionAvailable, comparisonFilters, comparisonView, compareMeasure, compatibleComparisonsOnly, compareSelectedIds, labState, privateMode, effectiveDataReleaseId, effectiveDataReleaseHash, discoveryDate, scenarioBaselineSet, scenarioBaseSeats, scenarioReplayReady, scenarioReplayError]);
 
-  /**
-   * The map's metric lives on the boundary feature properties, while the seat
-   * index carries the detailed record. Merge them per seat so colourFor() has a
-   * single source of truth regardless of which mode is active.
-   */
-  const mapSeats = useMemo(() => {
-    const map = new Map();
-    if (!seats || !boundaries) return map;
-    const censusMode = activeCensus ? 'census' : null;
-    for (const f of boundaries.features) {
-      const baseSeat = seatsById.get(f.properties.id);
-      if (!baseSeat) continue;
-      const seat = projectionAvailable && electionId === '2024' ? (scenarioSeatsById.get(f.properties.id) || baseSeat) : baseSeat;
-      // For census modes, the metric values live on the seat record, not the
-      // boundary feature properties. Pass the seat so pickMetric can read them.
-      const metricSource = seat;
-      const merged = { ...seat, ...pickMetric(metricSource, censusMode || mode) };
-      if (censusMode && activeCensus) {
-        // Census values are denormalised onto the feature; carry the metric key
-        // and its display range so colourFor() can shade consistently.
-        merged.censusMetric = activeCensus.seatKey;
-        merged.censusDomain = activeCensus.domain;
-      }
-      map.set(f.properties.id, merged);
+
+  const openCurrent = () => {
+    setPinnedDataReleaseId(activeDataReleaseId);
+    setPinnedDataReleaseHash(activeDataReleaseHash);
+  };
+  const resetFilters = () => {
+    setFilters({});
+    setPartyFilter(null);
+    setRegionFilter(null);
+    setQuery('');
+    setPage(0);
+    setHighlight('');
+  };
+  const changeElection = (id) => {
+    if (id === requestedElectionId) return;
+    resetFilters();
+    setSelectedId(null);
+    setCompareSelectedIds([]);
+    setComparisonView('overview');
+    setMode('winner');
+    setProjection(false);
+    setRequestedElectionId(id);
+    const target = manifest?.elections.find((item) => item.id === id);
+    setCompareId(resolveComparisonChoice(manifest?.elections || [], target, '', compatibleComparisonsOnly));
+    if (isSeat) setTab('overview');
+  };
+  const navigate = (next) => {
+    if (YEAR_2024.includes(next) && electionId !== '2024') changeElection('2024');
+    if (!EXPLORER_VIEWS.includes(next) && next !== 'scenario') setProjection(false);
+    if (next === 'overview' && tab === 'overview') { resetFilters(); setMode('winner'); }
+    setTab(next);
+  };
+  const update = (next) => {
+    if ('party' in next) setPartyFilter(next.party);
+    if ('region' in next) setRegionFilter(next.region);
+    if ('query' in next) setQuery(next.query);
+    if ('mode' in next) setMode(next.mode);
+    if (next.filters) setFilters(readExplorerFilters(next.filters));
+    setPage(0);
+    setHighlight('');
+    if (isSeat) setTab('overview');
+  };
+  const select = (seat, year = electionId) => {
+    if (!seat) return;
+    if (!isSeat) { setBackView(tab); setReturnElectionId(electionId); }
+    if (year !== electionId || (!isExplorer && !isCensus)) {
+      setRequestedElectionId(year);
+      resetFilters();
+      setProjection(false);
     }
-    return map;
-  }, [seats, boundaries, seatsById, mode, activeCensus, projection, scenarioSeatsById]);
-
-  // Restyle in place whenever the metric or filter changes.
-  useEffect(() => {
-    layersRef.current.forEach((layer, id) => {
-      const seat = mapSeats.get(id);
-      const outsideRegion = regionFilter && seat?.region !== regionFilter;
-      const outsideParty = partyFilter && seat?.partyGroup !== partyFilter;
-      const outsideQuery = regionFilter && !matchesSeatQuery(seat, query);
-      const hiddenByScope = outsideRegion || (outsideParty && Boolean(regionFilter)) || outsideQuery;
-      const isSelected = selected?.id === id;
-      layer.setStyle({
-        fillColor: colourFor(seat, mode),
-        fillOpacity: hiddenByScope ? 0 : isSelected ? 0.95 : outsideParty ? 0.1 : 0.72,
-        weight: hiddenByScope ? 0 : isSelected ? 2.5 : mode === 'winner' ? 1 : 0.5,
-        color: hiddenByScope ? 'transparent' : isSelected ? '#ffffff' : mode === 'winner' ? '#c9cfdb' : '#0f1115',
-      });
-      if (isSelected) layer.bringToFront();
-    });
-  }, [mode, partyFilter, regionFilter, query, selected, mapSeats]);
-
-  // Apply the initial style once features are first added.
-  const onEachFeature = useCallback((feature, layer) => {
-    if (layerElectionRef.current !== electionId) {
-      layersRef.current.clear();
-      layerElectionRef.current = electionId;
-    }
-    const id = feature.properties.id;
-    layersRef.current.set(id, layer);
-    const seat = mapSeats.get(id) ?? seatsById.get(id);
-    layer.setStyle({
-      fillColor: colourFor(seat, mode),
-      fillOpacity: 0.72,
-      weight: 1,
-      color: '#c9cfdb',
-    });
-    layer.bindTooltip(feature.properties.name, { sticky: true, direction: 'top' });
-    layer.on({
-      click: () => {
-        const baseSeat = seatsByIdRef.current.get(id) || seat;
-        if (regionFilterRef.current && (baseSeat?.region !== regionFilterRef.current
-          || partyFilterRef.current && baseSeat?.partyGroup !== partyFilterRef.current
-          || !matchesSeatQuery(baseSeat, queryRef.current))) return;
-        const s = projectionAvailableRef.current && electionId === '2024'
-          ? (scenarioSeatsByIdRef.current.get(id) || baseSeat) : baseSeat;
-        if (s) { setSelected({ ...s, centre: centres.get(s.id) }); setTab('seat'); }
-      },
-    });
-  }, [mapSeats, seatsById, scenarioSeatsById, projectionAvailable, centres, mode, setSelected, electionId]);
-
-  const allListSeats = useMemo(() => {
-    if (!seats) return [];
-    return seats.map((s) => ({ ...s, centre: centres.get(s.id) }));
-  }, [seats, centres]);
-  const listSeats = useMemo(() => allListSeats.filter((seat) => (
-    (!regionFilter || seat.region === regionFilter)
-    && (!partyFilter || seat.partyGroup === partyFilter)
-  )), [allListSeats, regionFilter, partyFilter]);
-
-  if (status === 'error') {
-    return (
-      <div className="fallback">
-        <div className="fallback-card">
-          <h1>Data unavailable</h1>
-          <p>
-            The generated data layer could not be loaded. Run <code>npm run build:data</code>
-            {' '}to create it, then <code>npm start</code>.
-          </p>
-          {error && <p className="error">{error.message}</p>}
-        </div>
-      </div>
-    );
-  }
-
-  if (status === 'loading') {
-    return (
-      <div className="fallback">
-        <div className="fallback-card">
-          <div className="spinner" aria-hidden="true" />
-          <h1>Loading results…</h1>
-        </div>
-      </div>
-    );
-  }
-
-  const counts = listSeats.length;
-  const scopedCount = regionFilter ? listSeats.filter((seat) => matchesSeatQuery(seat, query)).length : counts;
+    setSelectedId(seat.id);
+    setTab('seat');
+  };
+  const compareCohort = (ids) => {
+    const preferred = resolveComparisonChoice(manifest.elections, election, '', false);
+    setProjection(false);
+    setCompatibleComparisonsOnly(false);
+    setCompareId(preferred);
+    setComparisonFilters({ ...DEFAULT_COMPARISON_FILTERS, changesOnly: false });
+    setCompareSelectedIds([...new Set(ids)].slice(0, 5));
+    setComparisonView('brief');
+    setTab('compare');
+  };
   const historyElections = manifest?.elections || [];
   const comparisonChoices = filterComparisonChoices(historyElections, election, compatibleComparisonsOnly);
+  const canMatchSeats = !projectionAvailable && comparisonChoices.some((item) => item.boundaryCompatible);
   const historyResultSets = historyElections.map((item) => (
     item.id === electionId ? seats : resultRows(historyFiles.data[item.id]) || []
   ));
@@ -727,10 +546,10 @@ export default function App() {
       return;
     }
     try {
-      await navigator.clipboard.writeText(window.location.href);
+      await navigator.clipboard.writeText(publicResearchUrl());
       setShareStatus('Link copied');
     } catch (copyError) {
-      setShareStatus('Copy unavailable in this browser');
+      setManualCopy(publicResearchUrl());
     }
   };
 
@@ -742,9 +561,9 @@ export default function App() {
     if (typeof navigator.share === 'function') {
       try {
         await navigator.share({
-          title: 'Genny Tracks',
+          title: 'GennyTracks',
           text: `Explore the ${election?.label || election?.year} UK general election by place.`,
-          url: window.location.href,
+          url: publicResearchUrl(),
         });
         return;
       } catch (shareError) {
@@ -757,9 +576,11 @@ export default function App() {
   const openDiscovery = () => {
     setRequestedElectionId('2024');
     setProjection(false);
-    setTab('discovery');
+    navigate('discovery');
   };
   const openDiscoverySeat = (id) => {
+    resetFilters();
+    if (!isSeat) setBackView(tab);
     setRequestedElectionId('2024');
     setSelectedId(id);
     setPartyFilter(null);
@@ -772,7 +593,7 @@ export default function App() {
     setCompareId('2019-notional-2024');
     setComparisonFilters({ ...DEFAULT_COMPARISON_FILTERS, changesOnly: false });
     setCompareSelectedIds([...new Set(ids)].slice(0, 5));
-    setComparisonDetailsOpen(true);
+    setComparisonView('brief');
     setTab('compare');
   };
   const openDiscoveryLab = () => {
@@ -781,41 +602,30 @@ export default function App() {
     setTab('lab');
   };
   const openPrivateSave = (row) => {
-    const saved = row?.state || row;
-    if (!saved || typeof saved !== 'object') return;
-    setPrivateLabState(true);
-    if (saved.view === 'compare') {
-      setRequestedElectionId(saved.election || '2024');
-      setCompareId(saved.compare || '2019-notional-2024');
-      setCompareSelectedIds(Array.isArray(saved.compareSeats) ? saved.compareSeats.slice(0, 5) : []);
-      setStoryDraft(saved.researchDraft || { question: '', caption: '', altText: '' });
-      setPinnedDataReleaseId(saved.dataRelease || null);
-      setPinnedDataReleaseHash(saved.dataHash || null);
-      setComparisonFilters({ ...DEFAULT_COMPARISON_FILTERS, changesOnly: false });
-      setComparisonDetailsOpen(true);
-      setTab('compare');
-      return;
-    }
-    if (saved.view === 'lab') {
-      setLabState(saved.lab || saved);
-      setPinnedDataReleaseId(saved.dataRelease || pinnedDataReleaseId);
-      setPinnedDataReleaseHash(saved.dataHash || pinnedDataReleaseHash);
-      setTab('lab');
-      return;
-    }
-    if (saved.view === 'scenario') {
-      setScenario(saved.scenario);
-      setTab('scenario');
-    }
+    if (row?.state && Object.hasOwn(TITLES, row.state.view)) start(row);
+  };
+  const researchSession = {
+    item, privateMode, navigate,
+    startPrivate: () => start({ state: { view: 'overview' } }),
+    onSaved: (row) => {
+      setItem(row);
+      if (!row.local) setPrivateMode(true);
+    },
+    onDeleted: (id) => { if (id === item?.id) setItem(null); },
   };
 
-  const censusPanel = <CensusOverview summary={summary} seats={listSeats} />;
-  const correlatePanel = <Correlate
-    seats={listSeats}
-    summary={summary}
-    selected={selected}
-    onSelect={(s) => { if (s) { setSelected(s); setTab('seat'); } }}
-  />;
+  const censusProps = {
+    seats: listSeats,
+    onChange: (key) => setMode('census:' + key),
+    onView: (next) => {
+      if (censusMetric) setMode('census:' + censusMetric.seatKey);
+      if (next === 'list') { setFilters({ ...filters, order: 'metric', desc: '1' }); setPage(0); }
+      navigate(next);
+    },
+  };
+  const censusPanel = <CensusOverview {...censusProps} current={censusMetric?.seatKey} summary={summary} onSelectSeat={select} />;
+  const correlatePanel = <Correlate {...censusProps} points={points} metrics={metrics} metric={censusMetric}
+    outcomes={outcomes} outcome={outcome} onOutcome={setResultMeasure} onSelect={select} />;
   const historyPanel = <HistoryPanel
     seat={selected}
     election={election}
@@ -823,18 +633,21 @@ export default function App() {
     boundarySets={manifest?.boundarySets || []}
     resultSets={historyResultSets}
     crosswalks={historyCrosswalks}
-    onSelectElection={(id) => { setRequestedElectionId(id); setTab('seat'); }}
+    onSelectElection={(id) => { resetFilters(); setProjection(false); setMode('winner'); setRequestedElectionId(id); setTab('seat'); }}
     onSelectPlace={(id, boundarySetId) => {
       const linkedElection = historyElections
         .filter((item) => item.boundarySetId === boundarySetId)
         .sort((a, b) => b.year - a.year || Number(a.isNotional) - Number(b.isNotional))[0];
       if (!linkedElection) return;
+      resetFilters();
+      setMode('winner');
+      setProjection(false);
       setSelectedId(id);
       setRequestedElectionId(linkedElection.id);
       setTab('history');
     }}
   />;
-  const scenarioPanel = <ScenarioLab
+  const scenarioPanel = <ScenarioLab {...analysisProps}
     election={scenarioDescriptor}
     seats={scenarioBaseSeats || []}
     baseline={scenarioBaseline}
@@ -845,18 +658,26 @@ export default function App() {
     scenario={scenario}
     scenarioSeats={scenarioSeats}
     onChange={setScenario}
-    onApply={(enabled) => { setProjection(enabled); if (enabled) setMode('winner'); }}
+    onApply={(enabled) => { setProjection(enabled); if (enabled) { setMode('winner'); resetFilters(); setTab('overview'); } }}
     applied={projectionAvailable}
     canApplyMap={electionId === '2024'}
     scenarioError={scenarioError}
-    onSelectSeat={(seat) => { setSelectedId(seat?.id || null); setProjection(true); setMode('winner'); setTab('seat'); }}
+    onSelectSeat={(seat) => { resetFilters(); setBackView('scenario'); setSelectedId(seat?.id || null); setProjection(true); setMode('winner'); setTab('seat'); }}
   />;
   const pollingPanel = <PollingPanel
-    data={pollsFile.data}
+    {...analysisProps} data={pollsFile.data}
     scenarioBaseline={scenarioBaselineSet.byGeography.GB}
-    onUseScenario={(nextScenario) => { setScenario(nextScenario); setProjection(false); setTab('scenario'); }}
+    onUseScenario={(nextScenario) => { setScenario(nextScenario); updateAnalysis({ scenarioView: 'shares' }); setProjection(false); setTab('scenario'); }}
   />;
-  const backtestPanel = <BacktestPanel elections={historyElections} files={backtestFiles.data} polls={pollsFile.data} />;
+  const backtestPanel = <BacktestPanel {...analysisProps} elections={historyElections} files={backtestFiles.data}
+    polls={pollsFile.data} dataRelease={effectiveDataReleaseId} onSeat={(id, year) => {
+      resetFilters();
+      setRequestedElectionId(year);
+      setSelectedId(id);
+      setProjection(false);
+      setBackView('backtest');
+      setTab('seat');
+    }} />;
   const labPanel = <>
     <ElectionLab
       data={labFiles.data}
@@ -871,24 +692,13 @@ export default function App() {
         setRequestedElectionId('2024');
         setCompareId('2019-notional-2024');
         setComparisonFilters(DEFAULT_COMPARISON_FILTERS);
+        setComparisonView('brief');
         setCompareSelectedIds((current) => addResearchPlace(current, id));
-        setComparisonDetailsOpen(true);
         setTab('compare');
       }}
     />
     <PrivateScenarioLibrary
       currentState={{ view: 'lab', lab: labState, dataRelease: effectiveDataReleaseId, dataHash: effectiveDataReleaseHash }}
-      onOpen={openPrivateSave}
-      onMarkPrivate={() => setPrivateLabState(true)}
-      onMakePublic={() => {
-        setPrivateLabState(false);
-        setLabState({
-          releaseId: ELECTION_LAB_RELEASE_ID,
-          modelVersion: ELECTION_LAB_MODEL_VERSION,
-          assumptionSetId: ELECTION_LAB_MODEL_VERSION,
-          region: 'UK',
-        });
-      }}
     />
   </>;
   const discoveryPanel = discoveryStatus === 'loading'
@@ -896,7 +706,8 @@ export default function App() {
     : discoveryStatus === 'error'
       ? <p className="boundary-warning" role="alert">The released result files for Discovery could not be loaded. Reload to retry; missing values are not filled with zero.</p>
       : <DiscoveryPanel
-        seats={discoverySeats}
+        lesson={lesson} changeLesson={setLesson} assignment={routeState} privateMode={privateMode}
+        boundaries={boundaries} seats={discoverySeats}
         currentResults={discoveryCurrentResults}
         notionalResults={discoveryNotionalResults}
         releaseId={effectiveDataReleaseId}
@@ -908,6 +719,7 @@ export default function App() {
         onCompare={openDiscoveryCompare}
         onOpenLab={openDiscoveryLab}
       />;
+  const labSection = labState.section || (labState.journey ? 'guide' : 'systems');
   const labExportData = {
     manifest: labFiles.data.manifest,
     declared: labFiles.data.declared,
@@ -921,405 +733,238 @@ export default function App() {
       && labState.sensitivity.baseModelVersion === labFiles.data.manifest?.modelVersion
       && labState.sensitivity.modelVersion === ELECTION_LAB_SENSITIVITY_VERSION));
   const handleExport = () => {
-    if (tab === 'lab') return downloadElectionLabCsv(labExportData);
-    if (tab === 'compare') return downloadComparisonCsv(comparisonModel, comparisonPairs, election, comparisonDescriptor, comparisonFilters);
-    return downloadCsv((projectionAvailable || tab === 'scenario') ? scenarioSeats : listSeats, tab === 'scenario' ? scenarioDescriptor : election, projectionAvailable || tab === 'scenario', (projectionAvailable || tab === 'scenario') ? scenario : null);
+    if (isCensus) return downloadCsv(points.map((p) => p.seat), election, false, null, {
+      metrics: [censusMetric], mode: 'census:' + censusMetric.seatKey, outcome, support: filters.support,
+      search, releaseId: effectiveDataReleaseId, hash: effectiveDataReleaseHash,
+    });
+    if (tab === 'lab') return import('./lib/election-lab-export.mjs').then((m) => m.downloadElectionLabCsv(labExportData));
+    if (tab === 'compare') {
+      const brief = comparisonSection === 'brief';
+      const rows = brief ? briefPairs : comparisonPairs;
+      const options = comparisonSection === 'seats' ? comparisonFilters : {
+        area: brief ? '' : comparisonFilters.area, totals: !brief, changesOnly: false, query: '', sort: brief ? 'selection' : '',
+      };
+      return downloadComparisonCsv(comparisonModel, rows, election, comparisonDescriptor,
+        { ...options, releaseId: effectiveDataReleaseId, hash: effectiveDataReleaseHash });
+    }
+    const simulated = projectionAvailable || tab === 'scenario';
+    const exportRows = tab === 'scenario' ? projectedSeats : isSeat && selected ? [scenarioSeat || selected] : listSeats;
+    return downloadCsv(exportRows, tab === 'scenario' ? scenarioDescriptor : election, simulated, simulated ? { ...scenario, requestedShares: scenarioShares } : null,
+      { metrics: isExplorer ? metrics : [], support: isExplorer && filters.support, search: isExplorer && search, mode, releaseId: effectiveDataReleaseId, hash: effectiveDataReleaseHash });
   };
   const handleLabPngExport = async () => {
     try {
+      const { downloadElectionLabPng } = await import('./lib/election-lab-export.mjs');
       await downloadElectionLabPng(labExportData);
       setShareStatus('Election Lab PNG exported.');
     } catch (exportError) {
       setShareStatus(`Election Lab PNG could not be exported: ${exportError.message}`);
     }
   };
-  const exportDisabled = tab === 'lab' ? labFiles.status !== 'ready' || !labPinIsCurrent
-    : (tab === 'compare' && (!comparisonSeats || !comparisonDescriptor || Boolean(comparisonError)))
+  const exportDisabled = isCensus ? !points.length : tab === 'lab' ? labFiles.status !== 'ready' || !labPinIsCurrent
+    : (isExplorer && !isSeat && listSeats.length === 0) || (tab === 'compare' && (!comparisonSeats || !comparisonDescriptor || Boolean(comparisonError)
+        || (comparisonSection === 'brief' && !briefPairs.length) || (comparisonSection === 'seats' && !comparisonPairs.length)))
       || (tab === 'scenario' && (!scenarioComplete || Boolean(scenarioError)));
-  const exportLabel = tab === 'compare' ? 'Export comparison' : tab === 'lab' ? 'Export Lab CSV' : 'Export CSV';
+  const exportLabel = isCensus ? 'Export ' + points.length + ' seats' : tab === 'compare' ? ({ overview: 'Party totals CSV', brief: 'Selected seats CSV', seats: 'Matched seats CSV' })[comparisonSection] : tab === 'lab' ? 'Export Lab CSV' : tab === 'scenario' ? 'Scenario CSV' : 'Export CSV';
 
-  const changeExperience = (useSimple) => {
-    setSimpleMode(useSimple);
-    try {
-      window.localStorage.setItem(SIMPLE_MODE_KEY, useSimple ? 'simple' : 'advanced');
-    } catch {
-      // The mode remains available for this session when storage is disabled.
-    }
+  const replayUnavailable = replayEnabled && !replayReleaseId && activeReleasePointer.status !== 'loading';
+  const replayPending = replayEnabled && !replayUnavailable && ['idle', 'loading'].includes(researchReplay.status);
+  const failure = status === 'error' || (status === 'ready' && !seats);
+  const mismatch = pinnedReleaseMismatch && releaseSensitiveTab && !replayEnabled;
+  const blocked = failure || replayUnavailable || (replayEnabled && !replayData) || mismatch || status !== 'ready';
+  const openSave = () => setSaveOpen(true);
+  const openSources = () => navigate('sources');
+  const setView = (view) => { setSelectedId(null); setTab(view); };
+  const browse = { state, update, select, search, setView, clear: resetFilters, matches: listSeats };
+  const picker = { election, elections: historyElections, onElection: changeElection };
+  const onShare = privateMode ? undefined : handleShareLink;
+  const shareActions = { onExport: tab === 'scenario' && analysisState.scenarioView === 'night' ? undefined : handleExport, exportDisabled, exportLabel, onShare };
+  const onBack = () => {
+    setSelectedId(null);
+    if (backView === 'backtest') setRequestedElectionId('2024');
+    if (backView === 'compare' && returnElectionId) setRequestedElectionId(returnElectionId);
+    setTab(backView);
   };
+  const study = { election: electionId, view: tab, dataRelease: effectiveDataReleaseId, dataHash: effectiveDataReleaseHash };
+  const briefing = comparisonSection === 'brief';
+  const saveState = tab === 'compare' ? {
+    ...study, compare: comparisonDescriptor?.id, compareView: comparisonSection, compareMeasure,
+    compareArea: comparisonFilters.area, compareChanges: comparisonFilters.changesOnly ? '1' : '0',
+    compareQuery: comparisonFilters.query, compareSort: comparisonFilters.sort,
+    compareCompatible: compatibleComparisonsOnly ? '1' : '0',
+    compareSeats: briefPairs.map(({ current }) => current.id),
+    methodVersion: comparisonModel.sameBoundaries ? RESEARCH_METHODS.comparison : PARTY_TOTALS_STATE,
+    ...(briefing ? { researchDraft: storyDraft, newsroomMethodVersion: RESEARCH_METHODS.newsroomPack } : {}),
+  } : {
+    ...study, mode: isCensus && censusMetric ? 'census:' + censusMetric.seatKey : mode,
+    party: partyFilter, region: regionFilter, filters: readExplorerFilters(filters),
+    seat: selected?.id || null, q: query, compareSeats: compareSelectedIds,
+    ...(outcome ? { resultMeasure: outcome.key } : {}),
+  };
+  const canSaveTool = (isCensus && censusMetric && !projectionAvailable)
+    || (tab === 'compare' && comparisonSeats && comparisonDescriptor && !comparisonError && (!briefing || briefPairs.length >= 2));
 
-  const simpleTabs = [
-    ['overview', 'Map'],
-    ['list', 'Seats'],
-    ...(selected ? [['seat', 'Seat'], ['history', 'History']] : []),
-    ['compare', 'Compare'],
-    ['lab', 'Election Lab'],
-    ['access', 'Account'],
-  ];
+  function problem() {
+    if (replayPending) return <Pending message="Verifying the research archive…" />;
+    if (replayUnavailable || (replayEnabled && !replayData) || mismatch) return <div className="notice-page" role="alert">
+      <h1>{replayUnavailable || researchReplay.status === 'archive-unavailable' ? 'This research archive is unavailable'
+        : mismatch ? 'This link uses a different data release' : 'This archived research data failed verification'}</h1>
+      <p>{researchReplay.message || 'The selected data release could not be verified.'} Newer current data has not been substituted.</p>
+      {activeDataReleaseId && pinnedReleaseMismatch && <button className="btn primary" onClick={openCurrent}>Open with the active data release</button>}
+      <button className="btn" onClick={() => window.location.reload()}>Try again</button>
+      <button className="btn" onClick={() => { openCurrent(); resetFilters(); setRequestedElectionId('2024');
+        setCompareId('2019-notional-2024'); setCompareSelectedIds([]); setView('overview'); }}>Explore current results</button>
+      <button className="link" onClick={() => navigate('sources')}>See data sources</button>
+    </div>;
+    if (failure) return <div className="notice-page" role="alert">
+      <h1>Election results could not load</h1><p>Check your connection and try again.</p>
+      {error?.message && <p className="hint">{error.message}</p>}
+      <button className="btn primary" onClick={() => window.location.reload()}>Try again</button>
+    </div>;
+    return <Pending />;
+  }
 
-  return (
-    <div className={[
-      'App',
-      accountTab ? 'account-app' : '',
-      tab === 'compare' ? 'comparison-app' : ['scenario', 'polling', 'backtest', 'lab', 'discovery'].includes(tab) ? 'scenario-app' : '',
-      tab === 'lab' ? 'lab-app' : '',
-      tab === 'discovery' ? 'discover-app' : '',
-      simpleMode ? 'simple-app' : '',
-    ].filter(Boolean).join(' ')}>
-      <header>
-        <div className="brand">
-          <svg className="brand-mark" viewBox="0 0 28 28" aria-hidden="true" focusable="false">
-            <circle cx="7" cy="7.5" r="3.2" fill="#E4003B" />
-            <circle cx="16" cy="6.5" r="2.5" fill="#0087DC" />
-            <circle cx="22.6" cy="9" r="1.9" fill="#FAA61A" />
-            <circle cx="8.6" cy="16.6" r="2.5" fill="#12B6CF" />
-            <circle cx="16.8" cy="15.2" r="3.2" fill="#02A95B" />
-            <circle cx="23" cy="17.8" r="1.6" fill="#9b8f40" />
-            <circle cx="12.4" cy="23" r="2.1" fill="#FDF38E" />
-            <circle cx="20" cy="23.4" r="1.5" fill="#98a0b3" />
-          </svg>
-          <div className="title">
-            <h1>Genny Tracks</h1>
-            <p>
-              {simpleMode
-                ? `${election?.label || election?.year || ''} · ${counts} seats`
-                : summary?.totals
-                ? `UK general election ${election?.label || election?.year} · ${listSeats.length} constituencies · turnout ${(summary.totals.turnout * 100).toFixed(1)}%`
-                : `UK general election ${election?.label || election?.year || ''}`}
-            </p>
-          </div>
-        </div>
+  function explorer() {
+    return <>
+      <ExplorerFilters {...browse} seats={displaySeats} index={index} election={election} results={unfiltered}
+        metrics={metrics} metric={measure}>
+        <Actions {...shareActions} onSave={!projectionAvailable ? openSave : undefined} />
+      </ExplorerFilters>
+      {projectionAvailable && <div className="scenario-banner">
+        <strong>2024 scenario · {scenarioGeography}</strong><span>Illustrative results</span>
+        <button className="link" onClick={() => setTab('scenario')}>Edit scenario</button>
+        <button className="link" onClick={() => { setProjection(false); resetFilters(); }}>Return to declared results</button>
+      </div>}
+      {scenarioReplayError && projection && <p className="boundary-warning" role="alert">{scenarioReplayError} Showing declared results.</p>}
+      {tab === 'list' ? <SeatList {...picker} {...browse} modes={modes} seats={displaySeats} projected={projectionAvailable}
+        selectedIds={compareSelectedIds} onSelection={setCompareSelectedIds} page={page} setPage={setPage} onCompare={canMatchSeats ? compareCohort : undefined} />
+        : <div className={'atlas-layout' + (isSeat ? ' has-seat' : '')}>
+          <aside className="results-pane" key={selected?.id || electionId} aria-label={isSeat ? 'Seat details' : 'Election results'}>
+            {selected ? <SeatPanel seat={selected} election={election} onOpenDiscovery={openDiscovery} onClose={onBack}
+              backLabel={TITLES[backView]} scenarioSeat={scenarioSeat} dossierReplay={dossierReplay}
+              onOpenCurrentSeat={openDiscoverySeat} onOpenCompareDossier={() => openDiscoveryCompare([selected.id])}
+              onCompare={canMatchSeats ? () => compareCohort([selected.id]) : undefined} onSave={!projectionAvailable ? openSave : undefined}
+              onSources={openSources} query={query} historyPanel={historyPanel} onView={setTab} view={tab}
+              releaseId={effectiveDataReleaseId} releaseHash={effectiveDataReleaseHash} />
+              : <Overview {...picker} {...browse} results={results} seats={listSeats} highlight={highlight} scoped={scoped}
+                projected={projectionAvailable} onHighlight={setHighlight} onSources={openSources} />}
+          </aside>
+          <AtlasMap {...{ election, boundaries, modes, mode, results, selected, select, highlight, setView }}
+            seats={displaySeats} matches={listSeats} filtered={scoped} projected={projectionAvailable} onMode={setMode} />
+        </div>}
+    </>;
+  }
 
-        <div className="header-actions">
-          {tab !== 'lab' && <label className="election-picker">
-            <span>Election</span>
-            <select value={electionId || requestedElectionId} onChange={(event) => {
-              setRequestedElectionId(event.target.value);
-              setSelectedId(null);
-              setPartyFilter(null);
-              setProjection(false);
-              setTab('overview');
-            }}>
-              {(manifest?.elections || []).map((item) => (
-                <option key={item.id} value={item.id}>{item.label}</option>
-              ))}
-            </select>
-          </label>}
-          {simpleMode ? (
-            <>
-              <button type="button" className="header-action share-action" onClick={handleShareLink}>Share</button>
-              <details className={`simple-actions-menu${tab === 'lab' ? ' lab-actions-menu' : ''}`}>
-                <summary aria-label={tab === 'lab' ? 'Copy link and export Lab results' : 'More actions'}>{tab === 'lab' ? 'Export' : 'More'}</summary>
-                <div>
-                  <button type="button" onClick={handleCopyLink}>Copy link</button>
-                  <button type="button" disabled={exportDisabled} onClick={handleExport}>{exportLabel}</button>
-                  {tab === 'lab' && <button type="button" disabled={exportDisabled} onClick={() => { void handleLabPngExport(); }}>Export Lab PNG</button>}
-                </div>
-              </details>
-            </>
-          ) : <>
-            <button type="button" className="header-action" onClick={handleCopyLink}>Copy link</button>
-            <button type="button" className="header-action" disabled={exportDisabled} onClick={handleExport}>{exportLabel}</button>
-            {tab === 'lab' && <button type="button" className="header-action" disabled={exportDisabled} onClick={() => { void handleLabPngExport(); }}>Export Lab PNG</button>}
-          </>}
-          <div className="experience-toggle" role="group" aria-label="Experience mode">
-            <button type="button" className={simpleMode ? 'on' : ''} aria-pressed={simpleMode} onClick={() => changeExperience(true)}>Simple</button>
-            <button type="button" className={!simpleMode ? 'on' : ''} aria-pressed={!simpleMode} onClick={() => changeExperience(false)}>Advanced</button>
-          </div>
-        </div>
-
-        {!simpleMode && tab !== 'compare' && tab !== 'lab' && <nav className="modes" aria-label="Map shading">
-          {censusModes.map((m) => (
-            <button
-              key={m.id}
-              type="button"
-              className={mode === m.id ? 'mode on' : 'mode'}
-              onClick={() => { setMode(m.id); if (m.id !== 'winner') setProjection(false); }}
-              aria-pressed={mode === m.id}
-              title={m.hint}
-            >
-              {m.label}
-            </button>
-          ))}
-        </nav>}
-        {(scenarioShareError || shareStatus) && <span className="share-status" role="status">{scenarioShareError ? 'Replay link unavailable: ' + scenarioShareError : shareStatus}</span>}
-      </header>
-
-      <aside className="panel">
-        <div className={simpleMode ? 'panel-navigation' : ''}>
-        <div className={simpleMode ? 'tabs simple-tabs' : 'tabs'} role="tablist" aria-label={simpleMode ? 'Simple navigation' : 'Side panel'}>
-          {(simpleMode ? simpleTabs : [
-            ['overview', 'Overview'],
-            ...(summary?.census?.metrics?.length ? [['census', 'Census'], ['correlate', 'Correlate']] : []),
-            ['seat', selected ? selected.name : 'Seat'],
-            ['history', 'History'],
-            ['compare', 'Compare'],
-            ['lab', 'Election Lab'],
-            ['discovery', 'Discovery'],
-            ['access', 'Account'],
-            ['scenario', 'Scenario'],
-            ['polling', 'Polling'],
-            ['backtest', 'Backtest'],
-            ['list', 'All seats'],
-          ]).map(([id, label]) => (
-            <button
-              key={id}
-              type="button"
-              role="tab"
-              aria-selected={tab === id}
-              className={tab === id ? 'tab on' : 'tab'}
-              onClick={() => setTab(id)}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-        {simpleMode && <details className="simple-tools-menu">
-          <summary>More tools{['census', 'correlate', 'scenario', 'polling', 'backtest', 'discovery'].includes(tab) ? ` · ${tab === 'census' ? 'Census' : tab === 'correlate' ? 'Correlate' : tab === 'backtest' ? 'Backtest' : tab === 'discovery' ? 'Discovery' : tab[0].toUpperCase() + tab.slice(1)}` : ''}</summary>
-          <div className="simple-tool-links" role="tablist" aria-label="More tools">
-            {[
-              ...(summary?.census?.metrics?.length ? [['census', 'Census'], ['correlate', 'Correlate']] : []),
-              ['scenario', 'Scenario'], ['polling', 'Polling'], ['backtest', 'Backtest'],
-              ['discovery', 'Discover data'],
-            ].map(([id, label]) => (
-              <button key={id} type="button" role="tab" aria-selected={tab === id} className={tab === id ? 'on' : ''} onClick={() => setTab(id)}>{label}</button>
-            ))}
-          </div>
-        </details>}
-        </div>
-
-        {(partyFilter || regionFilter) && tab !== 'compare' && tab !== 'discovery' && (
-          <div className="filter-banner">
-            <span>{regionFilter ? `Showing ${scopedCount} ${regionFilter} seats` : `Showing ${counts} ${partyFilter} seats`}{regionFilter && partyFilter ? ` · ${partyFilter}` : ''}</span>
-            {regionFilter && <button type="button" className="link" onClick={() => setRegionFilter(null)}>Clear region</button>}
-            {partyFilter && <button type="button" className="link" onClick={() => setPartyFilter(null)}>Clear party</button>}
-          </div>
-        )}
-
-        <div className="panel-body">
-          {accountTab ? (
-            tab === 'access'
-              ? <AccessPortal onNavigate={setTab} />
-              : <AdminPortal onNavigate={setTab} />
-          ) : replayEnabled && ['loading', 'idle'].includes(researchReplay.status) ? (
-            <section className="release-pin-warning" role="status" aria-live="polite">
-              <h2>Verifying the pinned research archive</h2>
-              <p>Compare and Discovery are loading only inputs whose bytes match the release named in this link.</p>
-            </section>
-          ) : replayEnabled && researchReplay.status !== 'ready' ? (
-            <section className="release-pin-warning" role="alert">
-              <h2>{researchReplay.status === 'archive-unavailable' ? 'This research archive is unavailable' : 'This archived research data failed verification'}</h2>
-              <p>{researchReplay.message || 'The pinned release could not be verified.'} Newer current data has not been substituted.</p>
-              {activeDataReleaseId && (pinnedDataReleaseId !== activeDataReleaseId || pinnedDataReleaseHash !== activeDataReleaseHash)
-                && <button type="button" className="primary-action" onClick={() => { setPinnedDataReleaseId(activeDataReleaseId); setPinnedDataReleaseHash(activeDataReleaseHash); }}>Open with the active data release</button>}
-            </section>
-          ) : pinnedReleaseMismatch && releaseSensitiveTab && !replayEnabled ? (
-            <section className="release-pin-warning" role="alert">
-              <h2>This replay uses another data release</h2>
-              <p>The link pins {pinnedDataReleaseId || 'a saved release'}{pinnedDataReleaseHash ? ` (${pinnedDataReleaseHash.slice(0, 12)}…)` : ''}, while this deployment serves {activeDataReleaseId} ({activeDataReleaseHash?.slice(0, 12) || 'hash not reported'}…). I have paused this analysis so newer inputs are not presented as the saved result.</p>
-              <button type="button" className="primary-action" onClick={() => { setPinnedDataReleaseId(activeDataReleaseId); setPinnedDataReleaseHash(activeDataReleaseHash); }}>Open with the active data release</button>
-            </section>
-          ) : <>
-          {replayEnabled && replayData && <p className="note release-replay-status" role="status">
-            Verified replay {replayData.release.releaseId} · SHA-256 {replayData.release.contentHash.slice(0, 12)}… · archived inputs only.
-          </p>}
-          {tab === 'overview' && (
-            simpleMode ? (
-              <>
-                <SimpleOverview
-                  summary={summary}
-                  election={election}
-                  activeParty={partyFilter}
-                  onSelectParty={(party) => setPartyFilter((current) => (current === party ? null : party))}
-                  onOpenSeats={() => setTab('list')}
-                  onOpenCompare={() => setTab('compare')}
-                  onOpenDiscovery={openDiscovery}
-                />
-                <details className="simple-feature-disclosure">
-                  <summary>Regional results and filters</summary>
-                  <Overview
-                    summary={summary}
-                    election={election}
-                    activeParty={partyFilter}
-                    onSelectParty={(party) => setPartyFilter((current) => (current === party ? null : party))}
-                    activeRegion={regionFilter}
-                    onSelectRegion={setRegionFilter}
-                    onClearRegion={() => setRegionFilter(null)}
-                  />
-                </details>
-              </>
-            ) : (
-              <Overview
-                summary={summary}
-                election={election}
-                activeParty={partyFilter}
-                onSelectParty={(p) => setPartyFilter((cur) => (cur === p ? null : p))}
-                activeRegion={regionFilter}
-                onSelectRegion={(region) => setRegionFilter(region)}
-                onClearRegion={() => setRegionFilter(null)}
-              />
-            )
-          )}
-          {tab === 'census' && (
-            simpleMode ? <SimpleFeaturePanel title="Census context" description="Explore constituency census measures, coverage and source notes.">{censusPanel}</SimpleFeaturePanel> : censusPanel
-          )}
-          {tab === 'correlate' && (
-            simpleMode ? <SimpleFeaturePanel title="Compare measures" description="Explore how election outcomes relate to census measures across constituencies.">{correlatePanel}</SimpleFeaturePanel> : correlatePanel
-          )}
-          {tab === 'seat' && (
-            <SeatPanel seat={selected} election={election} simple={simpleMode} onOpenDiscovery={openDiscovery} onClose={() => { setSelected(null); setTab('overview'); }} scenarioSeat={projectionAvailable && electionId === '2024' ? scenarioSeatsById.get(selected?.id) : null} dossierReplay={dossierReplay} onOpenCurrentSeat={openDiscoverySeat} onOpenCompareDossier={() => openDiscoveryCompare([selected?.id].filter(Boolean))} />
-          )}
-          {tab === 'list' && (
-            <SeatList
-              seats={listSeats}
-              query={query}
-              onQuery={setQuery}
-              selected={selected}
-              onSelect={(s) => { setSelected(s); if (s) setTab('seat'); }}
-            />
-          )}
-          {tab === 'history' && (
-            simpleMode ? <SimpleFeaturePanel title="Seat history" description="Follow this constituency across elections and inspect the boundary links used to connect places.">{historyPanel}</SimpleFeaturePanel> : historyPanel
-          )}
-          {tab === 'compare' && (
-            <>
-              <label className="compare-picker">
-                <span>Compare with</span>
-                <select aria-label="Compare with" value={compareId} onChange={(event) => setCompareId(event.target.value)}>
-                  {!comparisonChoices.length && <option value="">No other compatible election</option>}
-                  {comparisonChoices.map((item) => (
-                  <option key={item.id} value={item.id}>{item.label} · {item.compatibilityLabel}</option>
-                  ))}
-                </select>
-              </label>
-              {simpleMode ? (
-                <>
-                <SimpleComparePanel
-                  election={election}
-                  comparison={comparisonDescriptor}
-                  comparisonSeats={comparisonSeats}
-                  model={comparisonModel}
-                  error={comparisonError}
-                  onOpenDetails={() => setComparisonDetailsOpen(true)}
-                />
-                <details className="simple-feature-disclosure" open={comparisonDetailsOpen} onToggle={(event) => setComparisonDetailsOpen(event.currentTarget.open)}>
-                  <summary>Detailed comparison controls</summary>
-                  <label className="comparison-check compatible-comparisons-toggle">
-                    <input type="checkbox" checked={compatibleComparisonsOnly} onChange={(event) => setCompatibleComparisonsOnly(event.target.checked)} />
-                    Same boundary set only
-                  </label>
-                  <ComparePanel
-                    election={election}
-                    seats={seats}
-                    comparison={comparisonDescriptor}
-                    comparisonSeats={comparisonSeats}
-                    model={comparisonModel} pairs={comparisonPairs}
-                    filters={comparisonFilters} onFilters={setComparisonFilters}
-                    boundaries={boundaries} comparisonBoundaries={comparisonBoundaries}
-                    boundarySets={manifest?.boundarySets || []} sources={manifest?.sources || []}
-                    selectedPlaceIds={compareSelectedIds} onSelectedPlaceIdsChange={setCompareSelectedIds} polls={pollsFile.data?.polls || []} pollingData={pollsFile.data} manifest={manifest} researchRelease={replayData?.release}
-                    storyDraft={storyDraft} onStoryDraftChange={setStoryDraft} onOpenPrivateSave={openPrivateSave} onMarkPrivate={() => setPrivateLabState(true)}
-                    error={comparisonError}
-                    onSelectSeat={(seat, selectedElectionId = electionId) => {
-                      setRequestedElectionId(selectedElectionId);
-                      setSelectedId(seat?.id || null);
-                      setTab('seat');
-                    }}
-                  />
-                </details>
-                </>
-              ) : <>
-                <label className="comparison-check compatible-comparisons-toggle">
-                  <input type="checkbox" checked={compatibleComparisonsOnly} onChange={(event) => setCompatibleComparisonsOnly(event.target.checked)} />
-                  Same boundary set only
-                </label>
-                <ComparePanel
-                  election={election}
-                  seats={seats}
-                  comparison={comparisonDescriptor}
-                  comparisonSeats={comparisonSeats}
-                  model={comparisonModel} pairs={comparisonPairs}
-                  filters={comparisonFilters} onFilters={setComparisonFilters}
-                  boundaries={boundaries} comparisonBoundaries={comparisonBoundaries}
-                  boundarySets={manifest?.boundarySets || []} sources={manifest?.sources || []}
-                  selectedPlaceIds={compareSelectedIds} onSelectedPlaceIdsChange={setCompareSelectedIds} polls={pollsFile.data?.polls || []} pollingData={pollsFile.data} manifest={manifest} researchRelease={replayData?.release}
-                  storyDraft={storyDraft} onStoryDraftChange={setStoryDraft} onOpenPrivateSave={openPrivateSave} onMarkPrivate={() => setPrivateLabState(true)}
-                  error={comparisonError}
-                  onSelectSeat={(seat, selectedElectionId = electionId) => {
-                    setRequestedElectionId(selectedElectionId);
-                    setSelectedId(seat?.id || null);
-                    setTab('seat');
-                  }}
-                />
-              </>}
-            </>
-          )}
-          {tab === 'scenario' && (
-            simpleMode ? <SimpleFeaturePanel title="Scenario builder" description="Test party support changes, optional regional overrides and projected seat outcomes. Scenarios are illustrations, not forecasts.">{scenarioPanel}</SimpleFeaturePanel> : scenarioPanel
-          )}
-          {tab === 'lab' && labPanel}
-          {tab === 'discovery' && discoveryPanel}
-          {tab === 'polling' && (simpleMode ? <SimpleFeaturePanel title="Polling" description="Review sourced polling snapshots and send a selected observation into the scenario builder.">{pollingPanel}</SimpleFeaturePanel> : pollingPanel)}
-          {tab === 'backtest' && (simpleMode ? <SimpleFeaturePanel title="Election backtests" description="Compare historical seat outcomes with the available polling and allocation methods.">{backtestPanel}</SimpleFeaturePanel> : backtestPanel)}
-          </>}
-        </div>
-      </aside>
-
-      <main className={tab === 'compare' ? 'map comparison-mode' : 'map'}>
-        {simpleMode && tab !== 'compare' && <label className="simple-map-tools">
-          <span>Colour by</span>
-          <select aria-label="Colour map by" value={mode} onChange={(event) => { setMode(event.target.value); if (event.target.value !== 'winner') setProjection(false); }}>
-            {censusModes.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
+  function comparison() {
+    return <>
+      <div className="comparison-controls">
+        <label>Election<select aria-label="Election" value={electionId} onChange={(event) => changeElection(event.target.value)}>
+          {[...historyElections].reverse().map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
+        </select></label>
+        <label>Compare with<select aria-label="Compare with" value={compareId} onChange={(event) => setCompareId(event.target.value)}>
+          {!comparisonChoices.length && <option value="">No matching elections</option>}
+          {[...comparisonChoices].reverse().map((item) => <option key={item.id} value={item.id}>{item.isNotional ? item.year + ' notional' : item.year || item.label} · {item.boundaryCompatible ? 'Same boundaries' : 'Different boundaries'}</option>)}
+        </select></label>
+        {comparisonSection !== 'brief' && <label>Area
+          <select aria-label="Area" value={comparisonFilters.area} onChange={(event) => setComparisonFilters({ ...comparisonFilters, area: event.target.value })}>
+            <option value="">United Kingdom</option>
+            {comparisonAreas(seats, comparisonSeats).map((area) => <option key={area}>{area}</option>)}
           </select>
         </label>}
-        {tab === 'compare' ? (
-          <ComparisonMaps
-            election={election}
-            comparison={comparisonDescriptor}
-            boundaries={boundaries}
-            comparisonBoundaries={comparisonBoundaries}
-            seats={seats}
-            comparisonSeats={comparisonSeats}
-            area={comparisonFilters.area} visibleIds={comparisonVisibleIds}
-            error={comparisonError}
-            onSelectSeat={(seat, selectedElectionId) => {
-              setRequestedElectionId(selectedElectionId);
-              setSelectedId(seat?.id || null);
-              setTab('seat');
-            }}
-          />
-        ) : (
-          <>
-            <MapContainer bounds={UK_IRELAND_BOUNDS} maxBounds={UK_IRELAND_BOUNDS} maxBoundsViscosity={1} scrollWheelZoom className="leaflet-host">
-              <TileLayer
-                attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-                url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-                bounds={UK_IRELAND_BOUNDS}
-                noWrap
-                keepBuffer={1}
-              />
-              <FitBounds electionId={electionId} />
-              <FlyToSeat seat={selected} />
-              {boundaries && <GeoJSON key={electionId} data={boundaries} onEachFeature={onEachFeature} />}
-            </MapContainer>
-            <div className="map-overlay">
-              <ModeLegend mode={mode} summary={summary} election={election} projected={projectionAvailable && electionId === '2024'} />
-              {projectionAvailable && <p className="projection-flag">2024 {scenarioGeography === 'NI' ? 'Northern Ireland' : scenarioGeography === 'UK' ? 'UK-wide' : 'Great Britain'} scenario</p>}
-            </div>
-            {boundaryLoading(boundaries) && <div className="loading">Loading boundaries…</div>}
-          </>
-        )}
-      </main>
-    </div>
-  );
-}
+        <label className="comparison-check">
+          <input type="checkbox" checked={compatibleComparisonsOnly} onChange={(event) => setCompatibleComparisonsOnly(event.target.checked)} />
+          Same boundaries only
+        </label>
+      </div>
+      {!comparisonChoices.length ? <p className="boundary-warning">No other election uses this boundary set. Switch off “Same boundaries only” to compare party totals.</p>
+        : <ComparePanel
+          election={election} seats={seats} comparison={comparisonDescriptor} comparisonSeats={comparisonSeats}
+          measure={compareMeasure} onMeasure={setCompareMeasure}
+          section={comparisonSection} onSection={setComparisonView} allPairs={allPairs} privateMode={privateMode}
+          model={comparisonModel} pairs={comparisonPairs} filters={comparisonFilters} onFilters={setComparisonFilters}
+          boundaries={boundaries} comparisonBoundaries={comparisonBoundaries}
+          boundarySets={manifest?.boundarySets || []} sources={manifest?.sources || []}
+          selectedPlaceIds={compareSelectedIds} onSelectedPlaceIdsChange={setCompareSelectedIds}
+          polls={pollsFile.data?.polls || []} pollingData={pollsFile.data} manifest={manifest} researchRelease={replayData?.release}
+          storyDraft={storyDraft} onStoryDraftChange={setStoryDraft} onSaveBrief={openSave}
+          error={comparisonError} onSelectSeat={select}
+          maps={<ComparisonMaps election={election} comparison={comparisonDescriptor} boundaries={boundaries}
+            comparisonBoundaries={comparisonBoundaries} seats={seats} comparisonSeats={comparisonSeats}
+            area={comparisonFilters.area} error={comparisonError} onSelectSeat={select} />}
+        />}
+    </>;
+  }
 
-function boundaryLoading(boundaries) {
-  return !boundaries;
-}
+  function tool() {
+    if (tab === 'access') return <AccessPortal onNavigate={navigate} onSignedOut={() => start(null, 'access')} />;
+    if (tab === 'admin') return <AdminPortal onNavigate={navigate} />;
+    if (tab === 'compare') return comparison();
+    if (tab === 'sources') return <Sources {...{ election, manifest, summary }} release={activeReleasePointer.data}
+      openElection={(id) => { openCurrent(); changeElection(id); setView('overview'); }} />;
+    if (tab === 'saved') return <SavedResearch onOpen={openPrivateSave} onNavigate={navigate} />;
+    if (tab === 'discovery') return discoveryPanel;
+    if (tab === 'lab') return labPanel;
+    if (tab === 'scenario') return <>
+      {scenarioPanel}
+      <PrivateScenarioLibrary currentState={{ view: 'scenario', election: '2024', scenario, dataRelease: effectiveDataReleaseId, dataHash: effectiveDataReleaseHash }}
+        />
+    </>;
+    if (tab === 'polling' || tab === 'backtest') {
+      const needsPolls = tab === 'polling' || analysisState.testInput === 'poll';
+      if (needsPolls && pollsFile.status === 'error') return <div role="alert" className="boundary-warning">
+        The polling snapshot could not load. Try reloading this page.</div>;
+      if (needsPolls && !pollsFile.data) return <Pending message="Loading polls…" />;
+      if (needsPolls && pollDate && pollDate !== pollsFile.data.updatedAt) return <div role="alert" className="paper">
+        <h2>The polling snapshot has changed</h2>
+        <p>This link used {pollDate}. The available snapshot is dated {pollsFile.data.updatedAt}.</p>
+        <button className="btn" onClick={() => setPollDate(pollsFile.data.updatedAt)}>Use available polls</button>
+      </div>;
+      if (tab === 'polling') return pollingPanel;
+      if (backtestFiles.status === 'error') return <div role="alert" className="boundary-warning">
+        Results for the historical checks could not load. Try reloading this page.</div>;
+      return backtestFiles.status !== 'ready' ? <Pending /> : backtestPanel;
+    }
+    return <>{scoped && <div className="active-filters">
+      <strong>Using {listSeats.length} filtered seats</strong><button onClick={resetFilters}>Clear all</button>
+      <button onClick={() => setView('overview')}>Edit filters</button></div>}
+      {tab === 'census' ? censusPanel : correlatePanel}</>;
+  }
 
-function matchesSeatQuery(seat, query) {
-  const q = String(query || '').trim().toLowerCase();
-  if (!q) return true;
-  return [seat?.name, seat?.member, seat?.partyGroup, seat?.region]
-    .some((value) => String(value || '').toLowerCase().includes(q));
+  const title = { compare: 'Compare elections', discovery: lesson === 'assignment' ? 'Student assignment' : 'Teaching and discovery', sources: 'Sources and coverage',
+    census: 'Census profiles', correlate: 'Compare measures', scenario: 'Scenario builder', lab: 'Election Lab',
+    backtest: 'Election backtests', polling: 'Polling', saved: 'Saved research' }[tab];
+  return <ResearchSession.Provider value={researchSession}><div className={'app view-' + tab}>
+    <Header tab={tab} navigate={navigate} />
+    {privateMode && <div className="private-bar">
+      <LockKeyhole size={15} /><strong>Private session</strong><span>{item?.name}</span>
+      <span>Links and device saves off · Save before leaving</span>
+      <button className="link" onClick={() => start(null, 'saved')}>Leave private session</button>
+    </div>}
+    <main id="content" tabIndex="-1" className={isExplorer ? 'explore-page' : 'tool-page'}>
+      <Suspense fallback={<Pending />}>
+        {blocked && !accountTab && tab !== 'saved' ? problem() : isExplorer ? explorer() :
+          <article className={'tool-shell tool-' + tab}>
+            {!accountTab && <div className="tool-heading">
+              <div><button type="button" className="link back" onClick={() => navigate('overview')}><ArrowLeft /> Explore</button>
+                <h1>{title}</h1></div>
+              <div className="tool-actions">
+                {tab === 'lab' && ['systems', 'bridge', 'swing'].includes(labSection) &&
+                  <button className="btn" disabled={exportDisabled || (labSection === 'swing' && !labState.sensitivity)} onClick={handleLabPngExport}><Download />Export PNG</button>}
+                {isCensus || ['compare', 'scenario'].includes(tab) || (tab === 'lab' && labSection !== 'replay') ? <Actions {...shareActions} onSave={canSaveTool ? openSave : undefined} /> :
+                  tab !== 'saved' && !(tab === 'discovery' && lesson === 'studio') && <Actions onShare={onShare} />}
+              </div>
+            </div>}
+            {tool()}
+          </article>}
+      </Suspense>
+    </main>
+    {saveOpen && <Suspense fallback={<Pending />}><SavedResearch currentState={saveState} selected={selected}
+      election={election} comparison={comparisonDescriptor} metric={censusMetric} outcome={outcome}
+      matches={listSeats} onOpen={openPrivateSave} onNavigate={navigate} close={() => setSaveOpen(false)} /></Suspense>}
+    {manualCopy && <Dialog title="Share this research" onClose={() => setManualCopy('')}>
+      <p>Your browser blocked clipboard access. Select and copy this link.</p>
+      <textarea data-autofocus rows="4" readOnly aria-label="Research link" value={manualCopy} onFocus={(e) => e.target.select()} />
+    </Dialog>}
+    {shareStatus && <Toast onDismiss={() => setShareStatus('')}>{shareStatus}</Toast>}
+  </div></ResearchSession.Provider>;
 }

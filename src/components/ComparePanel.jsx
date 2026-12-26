@@ -1,211 +1,298 @@
+import { publicResearchUrl } from '../lib/share';
 import React, { useEffect, useMemo, useState } from 'react';
+import { ArrowRight, Bookmark, ChartColumn, Download, FileText, ImageDown, Plus, Table2, X } from 'lucide-react';
 import { num, pct, pp } from '../lib/analysis';
-import { COMPARISON_SORTS, comparisonAreas, downloadComparisonCsv } from '../lib/comparison';
+import { COMPARISON_SORTS, regionName } from '../lib/comparison';
 import { downloadComparisonPng } from '../lib/comparison-png';
-import { addResearchPlace, downloadNewsroomPack, removeResearchPlace, selectResearchPairs, makeNewsroomPack } from '../lib/research-workspace';
-import { RESEARCH_METHODS } from '../lib/research-methods.mjs';
-import PrivateScenarioLibrary from './PrivateScenarioLibrary';
+import { addResearchPlace, downloadNewsroomPack, removeResearchPlace, makeNewsroomPack } from '../lib/research-workspace';
+import { matchesWords, partyInk } from '../lib/explorer';
+import { PartyDot } from './ExplorerFilters';
 
-export default function ComparePanel({ election, seats, comparison, comparisonSeats, model, pairs,
-  filters, onFilters, onSelectSeat, error, boundaries, comparisonBoundaries, boundarySets = [], sources = [],
-  selectedPlaceIds = [], onSelectedPlaceIdsChange = () => {}, polls = [], pollingData = null, manifest = null, researchRelease = null,
-  storyDraft = {}, onStoryDraftChange = () => {}, onOpenPrivateSave = () => {}, onMarkPrivate = () => {} }) {
-  const [showAllParties, setShowAllParties] = useState(false);
+const shortName = (item) => item.label.split(' · ')[0];
+const signed = (value) => Number.isFinite(value) ? (value > 0 ? '+' : '') + num(value) : '—';
+const movement = (value) => Number.isFinite(value) ? pp(value) + ' pp' : '—';
+const PAGE_SIZE = 25;
+
+function PartyBalance({ election, comparison, model, votes, setVotes }) {
+  const [showAll, setShowAll] = useState(false);
+  const main = model.parties.filter((row) => row.selected || row.previous || Math.max(row.selectedShare || 0, row.previousShare || 0) >= .002);
+  const displayed = showAll ? model.parties : main;
+  const delta = (row) => votes ? row.shareDelta : row.selected - row.previous;
+  const max = Math.max(.0001, ...displayed.map((row) => Math.abs(delta(row) || 0)));
+  return <section className="party-balance">
+    <div className="between">
+      <h2>Party balance</h2>
+      <div className="choice-row" role="group" aria-label="Party measure">
+        <button aria-pressed={!votes} onClick={() => setVotes(false)}>Seats</button>
+        <button aria-pressed={votes} onClick={() => setVotes(true)}>Vote share</button>
+      </div>
+    </div>
+    <div className="compare-table-wrap">
+      <table>
+        <caption className="sr-only">Party totals and changes from {comparison.label} to {election.label}</caption>
+        <thead><tr><th scope="col">Party</th>
+          <th className="num" scope="col" title={comparison.label}>{shortName(comparison)}</th>
+          <th className="num" scope="col" title={election.label}>{shortName(election)}</th>
+          <th className="num" scope="col">Change</th>
+        </tr></thead>
+        <tbody>{displayed.map((row) => <tr key={row.party}>
+          <th scope="row"><span className="party-label"><PartyDot party={row.party} colour={row.colour} />{row.party}</span></th>
+          <td className="num">{votes ? pct(row.previousShare) : num(row.previous)}</td>
+          <td className="num">{votes ? pct(row.selectedShare) : num(row.selected)}</td>
+          <td className="num"><span className="delta-row">
+            <span className="delta-track" aria-hidden="true">
+              <span style={{ width: Math.abs(delta(row) || 0) / max * 50 + '%', [delta(row) < 0 ? 'right' : 'left']: '50%',
+                backgroundColor: partyInk(row.party, row.colour) }} />
+            </span>
+            {votes ? movement(row.shareDelta) : signed(delta(row))}
+          </span></td>
+        </tr>)}</tbody>
+      </table>
+    </div>
+    {model.parties.length > main.length && <button className="link" onClick={() => setShowAll(!showAll)}>
+      {showAll ? 'Show major parties' : 'Show all ' + model.parties.length + ' parties'}</button>}
+    <p className="hint">{votes ? 'Share uses all valid votes in the area. Change is in percentage points (pp).' :
+      'Change counts seats gained or lost overall.'} Grouped categories follow the source.</p>
+  </section>;
+}
+
+function Figures({ model, election, comparison, onChanges }) {
+  return <dl className="comparison-figures">
+    {model.sameBoundaries ? <>
+      <div><dt>Matched seats</dt><dd>{num(model.pairs.length)}</dd></div>
+      <div><dt>Winner changes</dt><dd><button onClick={onChanges}>{num(model.changed)} <ArrowRight /></button></dd></div>
+      <div><dt>Mean turnout change</dt><dd>{movement(model.turnout.value)}</dd><dd><small>{num(model.turnout.count)} with data</small></dd></div>
+      <div><dt>Mean majority change</dt><dd>{model.majority.count ? signed(Math.round(model.majority.value)) + ' votes' : '—'}</dd>
+        <dd><small>{num(model.majority.count)} with data</small></dd></div>
+    </> : <>
+      <div><dt>{shortName(comparison)} seats</dt><dd>{num(model.previous.length)}</dd></div>
+      <div><dt>{shortName(election)} seats</dt><dd>{num(model.current.length)}</dd></div>
+    </>}
+  </dl>;
+}
+
+function PairTable({ election, comparison, pairs, onSelectSeat, selected, toggle, briefing = false }) {
+  return <div className="compare-table-wrap">
+    <table className="pair-table">
+      <caption className="sr-only">{briefing ? 'Selected briefing constituencies' : 'Matched constituencies'} with winners, majorities and turnout</caption>
+      <thead><tr>
+        <th scope="col">{briefing ? <span className="sr-only">Remove</span> : 'Add'}</th>
+        <th scope="col">Constituency</th>
+        <th scope="col">{shortName(comparison)}</th><th scope="col">{shortName(election)}</th>
+        <th scope="col" className="num">Majority <span>in votes</span></th>
+        <th scope="col" className="num">Turnout</th>
+        <th scope="col" className="num">Turnout change</th>
+      </tr></thead>
+      <tbody>{pairs.map(({ current, previous, changed, turnoutDelta }) => {
+        const checked = selected.includes(current.id);
+        return <tr key={current.id} className={checked && !briefing ? 'picked' : ''}>
+          <td>{briefing ? <button className="icon-btn" onClick={() => toggle(current.id)} aria-label={'Remove ' + current.name}><X /></button> :
+            <input type="checkbox" checked={checked} disabled={!checked && selected.length >= 5} onChange={() => toggle(current.id)}
+              aria-label={'Include ' + current.name + ' in briefing'} />}</td>
+          <th scope="row"><button className="link" onClick={() => onSelectSeat(current)}>{current.name}</button>
+            <small>{regionName(current)} · {current.gss || current.id}</small></th>
+          <td data-label={shortName(comparison)}><span className="party-label"><PartyDot party={previous.partyGroup} colour={previous.colour} />{previous.partyGroup || 'Unreported'}</span>
+            <small>{pct(previous.winnerShare)}</small></td>
+          <td data-label={shortName(election)}><span className="party-label"><PartyDot party={current.partyGroup} colour={current.colour} />{current.partyGroup || 'Unreported'}</span>
+            <small>{pct(current.winnerShare)} · {changed ? 'Changed' : 'Held'}</small></td>
+          <td className="num" data-label="Majority">{num(previous.majority)} → {num(current.majority)}</td>
+          <td className="num" data-label="Turnout">{pct(previous.turnout)} → {pct(current.turnout)}</td>
+          <td className="num" data-label="Turnout change">{movement(turnoutDelta)}</td>
+        </tr>;
+      })}</tbody>
+    </table>
+  </div>;
+}
+
+function MatchedSeats({ table, total, filters, update, onBrief }) {
   const [page, setPage] = useState(0);
-  const [placeSearch, setPlaceSearch] = useState('');
-  const [replayMessage, setReplayMessage] = useState('');
-  const [exportingPng, setExportingPng] = useState(false);
-  const [pngExportStatus, setPngExportStatus] = useState('');
-  const selectedPairs = useMemo(() => selectResearchPairs(model?.pairs || [], selectedPlaceIds), [model?.pairs, selectedPlaceIds]);
-  const storyHeadline = storyDraft.headline || '';
-  const storyAngle = storyDraft.angle || '';
-  const storyVerificationNotes = storyDraft.verificationNotes || '';
-  const storyQuestion = storyDraft.question || '';
-  const storyCaption = storyDraft.caption || '';
-  const storyAltText = storyDraft.altText || '';
-  const briefingPinReady = Boolean(researchRelease?.releaseId && /^[a-f0-9]{64}$/.test(researchRelease?.contentHash || ''));
-  const updateStoryDraft = (key, value) => onStoryDraftChange({ ...storyDraft, [key]: value });
-  const privateStudyState = {
-    view: 'compare', election: election?.id, compare: comparison?.id,
-    compareSeats: selectedPairs.map(({ current }) => current.id),
-    dataRelease: researchRelease?.releaseId || null,
-    dataHash: researchRelease?.contentHash || null,
-    methodVersion: RESEARCH_METHODS.comparison,
-    newsroomMethodVersion: RESEARCH_METHODS.newsroomPack,
-    researchDraft: {
-      headline: storyHeadline, angle: storyAngle, verificationNotes: storyVerificationNotes,
-      question: storyQuestion, caption: storyCaption, altText: storyAltText,
-    },
+  useEffect(() => setPage(0), [filters, table.election.id, table.comparison.id]);
+  const count = table.pairs.length;
+  const pages = Math.max(1, Math.ceil(count / PAGE_SIZE));
+  const active = Math.min(page, pages - 1);
+  const go = (next) => {
+    setPage(next);
+    document.getElementById('matched-heading')?.scrollIntoView?.({ block: 'start' });
   };
-  const placeMatches = useMemo(() => placeSearch.trim() ? (model?.pairs || []).filter((pair) => !selectedPlaceIds.includes(pair.current.id)
-    && [pair.current.name, pair.current.gss, pair.current.areaCode, pair.current.id]
-      .some((value) => String(value || '').toLowerCase().includes(placeSearch.trim().toLowerCase())))
-    .slice(0, 8) : [], [model?.pairs, placeSearch, selectedPlaceIds]);
-  useEffect(() => setPage(0), [filters, election?.id, comparison?.id]);
-  if (!comparison) return <p className="hint">Choose a comparison election above.</p>;
-  if (error) return <p role="alert" className="boundary-warning">Comparison data could not be loaded. Choose another election or reload to retry.</p>;
-  if (!comparisonSeats) return <p className="hint" role="status">Loading comparison results…</p>;
-  const pageCount = Math.max(1, Math.ceil(pairs.length / 25));
-  const activePage = Math.min(page, pageCount - 1);
-  const mainParties = model.parties.filter((row) => row.selected || row.previous || Math.max(row.selectedShare || 0, row.previousShare || 0) >= .002);
-  const displayedParties = showAllParties ? model.parties : mainParties;
-  const update = (patch) => onFilters({ ...filters, ...patch });
-  const newsroomPack = () => makeNewsroomPack({
-    headline: storyHeadline, angle: storyAngle, verificationNotes: storyVerificationNotes,
-    question: storyQuestion, caption: storyCaption, altText: storyAltText, pairs: selectedPairs,
-    election, comparison, polls, pollingProvider: pollingData?.provider, pollingUpdatedAt: pollingData?.updatedAt, sourceCatalog: sources, manifest, researchRelease,
-    replayUrl: typeof window === 'undefined' ? '' : window.location.href,
-  });
-  const copyReplayLink = async () => {
-    if (typeof window === 'undefined') return;
-    try {
-      await window.navigator.clipboard.writeText(window.location.href);
-      setReplayMessage('Public replay link copied. It contains released result IDs and version pins, not private draft text.');
-    } catch {
-      setReplayMessage('Copy is unavailable here. Copy the address bar to share this public comparison. Private draft text is not in the link.');
-    }
-  };
-  const exportPng = async () => {
-    setExportingPng(true);
-    setPngExportStatus('Preparing comparison PNG…');
-    try {
-      await downloadComparisonPng({ election, comparison, model, pairs, filters, boundaries,
-        comparisonBoundaries, boundarySets, sources });
-      setPngExportStatus('Comparison PNG downloaded.');
-    } catch (exportError) {
-      setPngExportStatus(`PNG export failed: ${exportError?.message || 'unknown error'}`);
-    } finally {
-      setExportingPng(false);
-    }
-  };
-  return (
-    <section className="compare-panel">
-      <p className="comparison-eyebrow">Election comparison</p>
-      <h2>{election.label} <span className="muted">versus</span> {comparison.label}</h2>
-      <p className="note">All changes show {election.label} minus {comparison.label}. Select an area to update totals and both maps; open a seat name for its sourced, same-boundary 2019-notional to 2024 dossier.</p>
-      <label className="comparison-control">Area
-        <select aria-label="Area" value={filters.area} onChange={(event) => update({ area: event.target.value })}>
-          <option value="">United Kingdom</option>
-          {comparisonAreas(seats, comparisonSeats).map((area) => <option key={area}>{area}</option>)}
+  return <section className="matched-seats">
+    <div className="comparison-filters">
+      <label>Search matched seats
+        <input type="search" maxLength={250} placeholder="Constituency, code or winning party" value={filters.query}
+          onChange={(event) => update({ query: event.target.value })} />
+      </label>
+      <label>Order
+        <select value={filters.sort} onChange={(event) => update({ sort: event.target.value })}>
+          {Object.entries(COMPARISON_SORTS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
         </select>
       </label>
-      {!model.sameBoundaries && <p className="boundary-warning">These elections use different constituency boundaries. Area totals can be compared, but no seat-by-seat changes are inferred.</p>}
-      {model.sameBoundaries && <section className="research-story-builder" aria-labelledby="research-story-title">
-        <p className="comparison-eyebrow">Newsroom Studio</p>
-        <h3 id="research-story-title">Build a reusable, sourced brief</h3>
-        <p className="note">Choose 2–5 matched constituencies across the available nations. Frame the reporting question, record the angle and checks, then export an editorial brief with the underlying comparison, source links, boundary notes and exact data pin. Save privately to reopen and revise. Public replay links carry the released selections and pins only, never draft text.</p>
-        <label className="search research-place-search"><span>Find a constituency</span><input type="search" value={placeSearch} onChange={(event) => setPlaceSearch(event.target.value)} placeholder="Search name or area code" /></label>
-        {placeMatches.length > 0 && <ul className="research-place-matches" aria-label="Matching constituencies to add">
-          {placeMatches.map((pair) => <li key={pair.current.id}><button type="button" onClick={() => {
-            onSelectedPlaceIdsChange(addResearchPlace(selectedPlaceIds, pair.current.id));
-            setPlaceSearch('');
-          }}><span>{pair.current.name}</span><small>{pair.current.region || pair.current.country || ''} · {pair.current.gss || pair.current.id}</small><strong>Add</strong></button></li>)}
+      <label className="comparison-check"><input type="checkbox" checked={filters.changesOnly}
+        onChange={(event) => update({ changesOnly: event.target.checked })} />Winner changes only</label>
+    </div>
+    <div className="between" id="matched-heading">
+      <p role="status"><strong>{num(count)} of {num(total)}</strong> matched seats</p>
+      <button className="btn" onClick={onBrief}><FileText />Briefing · {table.selected.length} of 5</button>
+    </div>
+    {count ? <PairTable {...table} pairs={table.pairs.slice(active * PAGE_SIZE, (active + 1) * PAGE_SIZE)} /> :
+      <div className="empty-results"><h3>No matching seats</h3>
+        <button className="link" onClick={() => update({ changesOnly: false, query: '', area: '' })}>Clear comparison filters</button></div>}
+    {pages > 1 && <nav className="comparison-pagination" aria-label="Comparison seat pages">
+      <button className="btn" disabled={!active} onClick={() => go(active - 1)}>Previous</button>
+      <span>Page {active + 1} of {pages}</span>
+      <button className="btn" disabled={active + 1 >= pages} onClick={() => go(active + 1)}>Next</button>
+    </nav>}
+  </section>;
+}
+
+const FIELDS = [
+  ['headline', 'Working headline', 'A short title for the comparison'],
+  ['question', 'Research question', 'What changed between these results, and where?'],
+  ['angle', 'Proposed interpretation', 'What might explain the pattern?'],
+  ['verificationNotes', 'Figures and source checks', 'What still needs checking before publication?'],
+  ['caption', 'Chart caption', 'Summarise the finding.'],
+  ['altText', 'Chart alternative text', 'Describe the main pattern for someone who cannot see the chart.'],
+];
+
+function Briefing({ table, allPairs, storyDraft = {}, onStoryDraftChange, onBrowse, manifest, researchRelease,
+  sources, polls, pollingData, privateMode, onSaveBrief }) {
+  const [query, setQuery] = useState('');
+  const { election, comparison, pairs, selected, toggle } = table;
+  const ready = Boolean(researchRelease?.releaseId && /^[a-f0-9]{64}$/.test(researchRelease.contentHash || ''));
+  const matches = useMemo(() => !query.trim() ? [] : allPairs.filter(({ current }) =>
+    !selected.includes(current.id) && [current.name, current.gss, current.areaCode, current.id]
+      .some((value) => value && matchesWords(value, query))).slice(0, 8), [query, allPairs, selected]);
+  const draft = Object.fromEntries(FIELDS.map(([key]) => [key, storyDraft[key] || '']));
+  const pack = () => makeNewsroomPack({
+    ...draft, pairs, election, comparison, polls, pollingProvider: pollingData?.provider,
+    pollingUpdatedAt: pollingData?.updatedAt, sourceCatalog: sources, manifest, researchRelease,
+    replayUrl: privateMode ? '' : publicResearchUrl(),
+  });
+  return <section className="briefing">
+    <div className="briefing-top">
+      <div>
+        <h2>Selected constituencies</h2>
+        <p role="status">{pairs.length} of 5 selected · {pairs.length < 2 ? 'Choose at least two for a brief.' : 'Ready to draft a brief.'}</p>
+      </div>
+      <div className="research-place-search">
+        <label><span className="sr-only">Find a constituency</span>
+          <input type="search" value={query} onChange={(event) => setQuery(event.target.value)}
+            onKeyDown={(event) => { if (event.key === 'Escape') setQuery(''); }}
+            disabled={selected.length >= 5} placeholder={selected.length >= 5 ? 'Five constituencies selected' : 'Find a constituency or area code'} />
+        </label>
+        {query.trim() && <ul className="popover research-place-matches" aria-label="Matching constituencies to add">
+          {matches.map(({ current }) => <li key={current.id}>
+            <button onClick={() => { toggle(current.id); setQuery(''); }}><span>{current.name}
+              <small>{regionName(current)} · {current.gss || current.id}</small></span><Plus />Add</button></li>)}
+          {!matches.length && <li className="hint">No more matched constituencies found.</li>}
         </ul>}
-        {placeSearch.trim() && placeMatches.length === 0 && <p className="hint" role="status">No unselected matched constituencies found. These place-level comparisons require identical boundary sets.</p>}
-        <p className="count" role="status">{selectedPairs.length} of 5 places selected{selectedPairs.length < 2 ? ' · choose at least 2 to export a comparison story' : ''}</p>
-        {selectedPairs.length > 0 && <div className="compare-table-wrap research-selection-table-wrap">
-          <table className="compare-table research-selection-table"><caption>Selected story places: winners, reported margins and turnout</caption>
-            <thead><tr><th scope="col">Constituency</th><th scope="col">Baseline winner</th><th scope="col">Selected winner</th><th scope="col">Winner changed</th><th scope="col">Margins, baseline → selected</th><th scope="col">Action</th></tr></thead>
-            <tbody>{selectedPairs.map(({ current, previous, changed }) => <tr key={current.id}>
-              <th scope="row"><button type="button" className="link" onClick={() => onSelectSeat(current)}>{current.name}</button><small>{current.country || 'Nation not reported'} · {current.gss || current.areaCode || current.id}</small></th>
-              <td>{previous.partyGroup || 'Not reported'}</td><td>{current.partyGroup || 'Not reported'}</td>
-              <td>{changed ? 'Yes' : 'No'}</td><td>{Number.isFinite(previous.majority) ? num(previous.majority) : 'Not reported'} → {Number.isFinite(current.majority) ? num(current.majority) : 'Not reported'}</td>
-              <td><button type="button" className="link" onClick={() => onSelectedPlaceIdsChange(removeResearchPlace(selectedPlaceIds, current.id))}>Remove {current.name}</button></td>
-            </tr>)}</tbody>
-          </table>
-        </div>}
-        <div className="research-story-fields">
-          <label>Working headline<input maxLength={180} value={storyHeadline} onChange={(event) => updateStoryDraft('headline', event.target.value)} placeholder="A short headline to test against the data" /></label>
-          <label>Reporting question<textarea rows="2" maxLength={1000} value={storyQuestion} onChange={(event) => updateStoryDraft('question', event.target.value)} placeholder="What changed between these results, and where?" /></label>
-          <label>Story angle<textarea rows="2" maxLength={1000} value={storyAngle} onChange={(event) => updateStoryDraft('angle', event.target.value)} placeholder="What interpretation are you checking against the evidence?" /></label>
-          <label>Figures and source checks<textarea rows="2" maxLength={1000} value={storyVerificationNotes} onChange={(event) => updateStoryDraft('verificationNotes', event.target.value)} placeholder="Record which source rows or totals need verification before publication." /></label>
-          <label>Chart caption<textarea rows="2" maxLength={1000} value={storyCaption} onChange={(event) => updateStoryDraft('caption', event.target.value)} placeholder="Summarise what the comparison shows." /></label>
-          <label>Chart alternative text<textarea rows="2" maxLength={1000} value={storyAltText} onChange={(event) => updateStoryDraft('altText', event.target.value)} placeholder="Describe the main pattern for someone who cannot see the chart." /></label>
-        </div>
-        <details className="briefing-preview">
-          <summary>Preview briefing and release pin</summary>
-          <h4>{storyHeadline || `${election.label} versus ${comparison.label}`}</h4>
-          <p><strong>Question:</strong> {storyQuestion || 'Add a reporting question.'}</p>
-          <p><strong>Angle to verify:</strong> {storyAngle || 'Add a proposed interpretation.'}</p>
-          <p><strong>Verification checks:</strong> {storyVerificationNotes || 'Add figures and source rows to verify.'}</p>
-          <p>Selected places: {selectedPairs.length ? selectedPairs.map(({ current }) => `${current.name} (${current.country || 'nation not reported'})`).join('; ') : 'none'}.</p>
-          <p>{briefingPinReady ? `Pinned data release ${researchRelease.releaseId}; SHA-256 ${researchRelease.contentHash}; methods ${RESEARCH_METHODS.newsroomPack} and ${RESEARCH_METHODS.comparison}.` : 'Waiting for a verified data release hash. Sourced brief export and private saving are unavailable until the release pin is ready.'}</p>
-        </details>
-        <div className="research-story-actions">
-          <button type="button" className="primary-action" disabled={selectedPairs.length < 2 || !briefingPinReady} onClick={() => downloadNewsroomPack(newsroomPack())}>Download sourced newsroom brief</button>
-          <button type="button" className="secondary-action" disabled={selectedPairs.length < 2} onClick={() => downloadComparisonCsv(model, selectedPairs, election, comparison, { ...filters, changesOnly: false, query: 'selected story places' })}>Download selected places CSV</button>
-          <button type="button" className="secondary-action" disabled={selectedPairs.length < 2} onClick={copyReplayLink}>Copy public replay link</button>
-        </div>
-        {replayMessage && <p className="note" role="status">{replayMessage}</p>}
-        <p className="note">CSV and PNG comparison exports remain available below. The optional polling references are national voting-intention observations, not local estimates. Saving stores the selected data IDs and editorial draft privately under this signed-in account.</p>
-        <PrivateScenarioLibrary currentState={privateStudyState} onOpen={onOpenPrivateSave} onMarkPrivate={onMarkPrivate} />
-        {pollingData?.provider && <details className="comparison-sources research-polling-method">
-          <summary>Polling archive source, freshness and method</summary>
-          <p><strong>{pollingData.provider.name}</strong>; archive updated {pollingData.updatedAt || 'date not reported'}. {pollingData.provider.coverage}</p>
+      </div>
+      <button className="btn" onClick={onBrowse}><Table2 />Browse seats</button>
+    </div>
+    {pairs.length > 0 && <PairTable {...table} briefing />}
+    <div className="brief-editor">
+      <div className="brief-fields">
+        <h2>Write a brief</h2>
+        <p className="hint">The download includes your draft, figures, sources and boundary notes. Public links leave out what you write here.</p>
+        {FIELDS.map(([key, label, placeholder]) => {
+          const field = { value: draft[key], placeholder, onChange: (event) => onStoryDraftChange({ ...draft, [key]: event.target.value }) };
+          return <label key={key}>{label}{key === 'headline' ? <input maxLength={180} {...field} /> :
+            <textarea rows="3" maxLength={1000} {...field} />}</label>;
+        })}
+      </div>
+      <aside className="brief-preview" aria-label="Briefing preview">
+        <h3>{draft.headline || election.label + ' versus ' + comparison.label}</h3>
+        <p>{pairs.map(({ current }) => current.name).join(' · ') || 'No constituencies selected yet.'}</p>
+        {FIELDS.slice(1).filter(([key]) => draft[key]).map(([key, label]) => <p key={key}><strong>{label}</strong><br />{draft[key]}</p>)}
+        {onSaveBrief && <button className="btn" disabled={pairs.length < 2 || !ready} onClick={onSaveBrief}><Bookmark />Save briefing</button>}
+        <button className="btn primary" disabled={pairs.length < 2 || !ready} onClick={() => downloadNewsroomPack(pack())}>
+          <Download />Download sourced brief</button>
+        <p className="hint">{ready ? 'Verified release · ' + researchRelease.releaseId :
+          'A verified release is required to save or download this brief.'}</p>
+        {pollingData?.provider && <details>
+          <summary>Polling references</summary>
+          <p>National voting intentions provide context only. Great Britain excludes Northern Ireland.</p>
+          <p>{pollingData.provider.name} · updated {pollingData.updatedAt || 'date unavailable'}. {pollingData.provider.coverage}</p>
           <p>{pollingData.provider.averagePolicy}</p>
-          <p>{pollingData.provider.license ? `Licence: ${pollingData.provider.license}. ` : ''}{pollingData.provider.attribution || ''}</p>
-          <p>{pollingData.provider.sourceUrl && <a href={pollingData.provider.sourceUrl} target="_blank" rel="noreferrer">Provider and source notes</a>}{pollingData.provider.datasetUrl && <> · <a href={pollingData.provider.datasetUrl} target="_blank" rel="noreferrer">Dataset</a></>}</p>
-          <p>National poll results are context only. Great Britain and UK coverage are kept distinct, and fieldwork dates do not replace first-publication dates.</p>
+          <p>{[pollingData.provider.license, pollingData.provider.attribution].filter(Boolean).join(' · ')}</p>
+          {pollingData.provider.sourceUrl && <a href={pollingData.provider.sourceUrl} target="_blank" rel="noreferrer">Method and source</a>}
         </details>}
-      </section>}
-      {[election, comparison].filter((item) => item.caveat).map((item) => <p className="note" key={item.id}><strong>{item.label}:</strong> {item.caveat}</p>)}
-      <div className="compare-metrics">
-        <div><strong>{num(model.current.length)}</strong><span>selected seats · {filters.area || 'UK'}</span></div>
-        <div><strong>{num(model.previous.length)}</strong><span>baseline seats · {filters.area || 'UK'}</span></div>
+      </aside>
+    </div>
+  </section>;
+}
+
+export default function ComparePanel({ election, comparison, comparisonSeats, model, pairs, allPairs = model?.pairs || [], maps,
+  filters, onFilters, onSelectSeat, error, boundaries, comparisonBoundaries, boundarySets = [], sources = [],
+  selectedPlaceIds = [], onSelectedPlaceIdsChange = () => {}, section, onSection, measure, onMeasure, researchRelease, ...briefProps }) {
+  const [localMeasure, setLocalMeasure] = useState('seats');
+  const votes = (measure || localMeasure) === 'votes';
+  const setVotes = (useVotes) => (onMeasure || setLocalMeasure)(useVotes ? 'votes' : 'seats');
+  const [localSection, setLocalSection] = useState('overview');
+  const active = model.sameBoundaries ? section || localSection : 'overview';
+  const show = onSection || setLocalSection;
+  const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState('');
+  const selectedPairs = useMemo(() => selectedPlaceIds.map((id) => allPairs.find(({ current }) => current.id === id)).filter(Boolean),
+    [allPairs, selectedPlaceIds]);
+  const selected = selectedPairs.map(({ current }) => current.id);
+  const toggle = (id) => onSelectedPlaceIdsChange(selected.includes(id) ? removeResearchPlace(selected, id) : addResearchPlace(selected, id));
+  const table = { election, comparison, pairs, onSelectSeat, selected, toggle };
+  const update = (patch) => onFilters({ ...filters, ...patch });
+  if (error) return <p role="alert" className="boundary-warning">Comparison data could not be loaded. Choose another election or reload to retry.</p>;
+  if (!comparison || !comparisonSeats) return <p className="hint" role="status">Loading comparison results…</p>;
+  const exportPng = async () => {
+    setBusy(true);
+    setStatus('Preparing comparison PNG…');
+    try {
+      const overview = active === 'overview';
+      await downloadComparisonPng({
+        election, comparison, model, overview, votes, researchRelease, pairs: overview ? model.pairs : pairs,
+        filters: overview ? { ...filters, changesOnly: false, query: '', sort: 'name' } : filters,
+        boundaries, comparisonBoundaries, boundarySets, sources,
+      });
+      setStatus('Comparison PNG downloaded.');
+    } catch (err) {
+      setStatus('PNG export failed. ' + (err?.message || 'Try fewer seats.'));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return <section className="compare-panel">
+    <div className="between compare-tabs">
+      <div className="summary-switch" role="group" aria-label="Comparison view">
+        <button aria-pressed={active === 'overview'} onClick={() => show('overview')}><ChartColumn />Overview</button>
         {model.sameBoundaries && <>
-          <div><strong>{num(model.changed)}</strong><span>winner changes / {num(model.pairs.length)} matched seats</span></div>
-          <div><strong>{model.turnout.value === null ? '—' : `${pp(model.turnout.value)} pp`}</strong><span>mean turnout movement · {model.turnout.count} seats with data</span></div>
+          <button aria-pressed={active === 'seats'} onClick={() => show('seats')}><Table2 />Matched seats</button>
+          <button aria-pressed={active === 'brief'} onClick={() => show('brief')}><FileText />Briefing{selected.length ? ' (' + selected.length + ')' : ''}</button>
         </>}
       </div>
-      {model.sameBoundaries && <p className="note">Mean majority movement: {model.majority.value === null ? '—' : `${model.majority.value > 0 ? '+' : ''}${num(Math.round(model.majority.value))} votes`} · {model.majority.count} seats with data.</p>}
-      <h3 className="sub">Party balance · {filters.area || 'UK'}</h3>
-      <div className="compare-table-wrap">
-        <table className="compare-table">
-          <caption className="sr-only">Seats and vote-share movement, selected election minus baseline</caption>
-          <thead><tr><th scope="col">Party</th><th scope="col" title={election.label}>Selected</th><th scope="col" title={comparison.label}>Baseline</th><th scope="col">Seats ±</th><th scope="col">Vote pp ±</th></tr></thead>
-          <tbody>{displayedParties.map((row) => <tr key={row.party}>
-            <th scope="row"><span className="dot" style={{ background: row.colour }} aria-hidden="true" />{row.party}</th>
-            <td className="num">{num(row.selected)}</td><td className="num">{num(row.previous)}</td>
-            <td className="num">{row.selected - row.previous > 0 ? '+' : ''}{num(row.selected - row.previous)}</td>
-            <td className="num" title={`${pct(row.previousShare)} → ${pct(row.selectedShare)}`}>{pp(row.shareDelta)}</td>
-          </tr>)}</tbody>
-        </table>
+      {active !== 'brief' && <button className="link" disabled={busy || (active === 'seats' && !pairs.length)} onClick={exportPng}
+        aria-label="Export comparison PNG" title={active === 'overview' ? 'Download a 16∶9 slide with both maps' : 'Download all filtered matched seats'}><ImageDown />{busy ? 'Preparing…' : 'Export PNG'}</button>}
+    </div>
+    {status && <p className="hint" role="status">{status}</p>}
+    {!model.sameBoundaries && <p className="boundary-warning">Different constituency boundaries. Compare area totals only. Individual seats cannot be matched.</p>}
+    <p className="comparison-direction">Change is {shortName(election)} minus {shortName(comparison)}.
+      {(election.isNotional || comparison.isNotional) && ' The 2019 notional figures estimate party votes on 2024 boundaries.'}
+      {' '}A dash means no value was reported.</p>
+    {selectedPlaceIds.length > selected.length && model.sameBoundaries &&
+      <p className="boundary-warning">{selectedPlaceIds.length - selected.length} selected seats could not be matched in this pair of elections.</p>}
+    {active === 'overview' && <>
+      <Figures {...{ model, election, comparison }} onChanges={() => { update({ changesOnly: true, query: '' }); show('seats'); }} />
+      <div className="compare-overview">
+        <PartyBalance {...{ model, election, comparison, votes, setVotes }} />
+        {maps}
       </div>
-      {model.parties.length > mainParties.length && <button type="button" className="link" onClick={() => setShowAllParties(!showAllParties)}>{showAllParties ? 'Show major parties' : `Show all ${model.parties.length} parties`}</button>}
-      <p className="note">Vote shares use total party votes divided by valid votes in the selected area. Grouped source categories remain grouped.</p>
-      {model.sameBoundaries && <>
-        <h3 className="sub">Explore matched seats</h3>
-        <div className="comparison-filters">
-          <label className="comparison-check"><input type="checkbox" checked={filters.changesOnly} onChange={(event) => update({ changesOnly: event.target.checked })} />Winner changes only</label>
-          <label className="search"><span className="sr-only">Search comparison seats or parties</span><input type="search" placeholder="Search seat or either party…" value={filters.query} onChange={(event) => update({ query: event.target.value })} /></label>
-          <label className="comparison-control">Order
-            <select aria-label="Order" value={filters.sort} onChange={(event) => update({ sort: event.target.value })}>{Object.entries(COMPARISON_SORTS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select>
-          </label>
-        </div>
-        <p className="count" role="status">{pairs.length} of {model.pairs.length} matched seats · both maps highlight this selection</p>
-        <ul className="comparison-seat-results">{pairs.slice(activePage * 25, (activePage + 1) * 25).map((pair) => <li key={pair.current.id}>
-          <button type="button" onClick={() => onSelectSeat(pair.current)}>
-            <strong>{pair.current.name}</strong>
-            <span>{pair.previous.partyGroup} → {pair.current.partyGroup}</span>
-            <small>Selected margin {num(pair.current.majority)} · turnout {pp(pair.turnoutDelta)} pp</small>
-          </button>
-        </li>)}</ul>
-        {!pairs.length && <p className="hint">No seats match these filters. Try another area or include unchanged winners.</p>}
-        {pageCount > 1 && <nav className="comparison-pagination" aria-label="Comparison seat pages">
-          <button type="button" disabled={!activePage} onClick={() => setPage(activePage - 1)}>Previous</button>
-          <span>{activePage + 1} / {pageCount}</span>
-          <button type="button" disabled={activePage + 1 >= pageCount} onClick={() => setPage(activePage + 1)}>Next</button>
-        </nav>}
-      </>}
-      <button type="button" className="primary-action comparison-export" onClick={() => downloadComparisonCsv(model, pairs, election, comparison, filters)}>
-        Export {model.sameBoundaries ? `${pairs.length} matched seats` : 'area party totals'}
-      </button>
-      <button type="button" className="secondary-action comparison-export-png" disabled={exportingPng} onClick={exportPng}>
-        {exportingPng ? 'Preparing PNG…' : 'Export comparison PNG'}
-      </button>
-      {pngExportStatus && <p className="note" role="status">{pngExportStatus}</p>}
-      <p className="note">Includes election types, boundaries, area and source links{model.sameBoundaries ? ', plus the active seat filters' : ''}.</p>
-      <details className="comparison-sources"><summary>Sources and boundary sets</summary>{[election, comparison].map((item) => <p key={item.id}><strong>{item.label}</strong><br />{item.boundaryLabel || item.boundarySetId}<br />{item.sourceUrl ? <a href={item.sourceUrl} target="_blank" rel="noreferrer">{item.sourceName || 'Election source'}</a> : 'Source link unavailable'}</p>)}</details>
-    </section>
-  );
+    </>}
+    {active === 'seats' && <MatchedSeats {...{ table, filters, update }} total={model.pairs.length} onBrief={() => show('brief')} />}
+    {active === 'brief' && <Briefing {...briefProps} {...{ sources, allPairs, researchRelease }}
+      table={{ ...table, pairs: selectedPairs }} onBrowse={() => show('seats')} />}
+    <details className="comparison-sources">
+      <summary>Sources and boundary sets</summary>
+      {[election, comparison].map((item) => <div key={item.id}>
+        <strong>{item.label}</strong> · {item.boundaryLabel || item.boundarySetId}
+        {item.caveat && <p>{item.caveat}</p>}
+        {item.sourceUrl && <a href={item.sourceUrl} target="_blank" rel="noreferrer">{item.sourceName || 'Election source'}</a>}
+      </div>)}
+      {researchRelease?.releaseId && <p>Release {researchRelease.releaseId} · SHA-256 <code>{researchRelease.contentHash}</code></p>}
+    </details>
+  </section>;
 }

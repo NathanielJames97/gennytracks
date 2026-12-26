@@ -1,3 +1,4 @@
+import { matchesWords } from './explorer.js';
 import { canonicalPartyName } from './parties.mjs';
 export const DEFAULT_COMPARISON_FILTERS = { area: '', changesOnly: true, query: '', sort: 'name' };
 export const COMPARISON_SORTS = { name: 'Seat name', margin: 'Closest selected margin', turnout: 'Largest turnout movement' };
@@ -76,8 +77,8 @@ export function buildComparison(seats, otherSeats, election, comparison, area = 
 export function filterComparisonPairs(pairs, filters) {
   const query = (filters.query || '').trim().toLowerCase();
   return pairs.filter((pair) => (!filters.changesOnly || pair.changed)
-    && (!query || [pair.current.name, pair.previous.name, pair.current.partyGroup, pair.previous.partyGroup]
-      .some((value) => value?.toLowerCase().includes(query))))
+    && (!query || [pair.current.name, pair.current.id, pair.current.gss, pair.previous.name, pair.current.partyGroup, pair.previous.partyGroup]
+      .some((value) => matchesWords(value, query))))
     .sort((a, b) => {
       let difference = 0;
       if (filters.sort === 'margin') difference = (a.current.majority ?? Infinity) - (b.current.majority ?? Infinity);
@@ -90,7 +91,7 @@ export function filterComparisonPairs(pairs, filters) {
 const csv = (rows) => rows.map((row) => row.map((value) => {
   const text = String(value ?? '');
   // Keep imported names from being executed as spreadsheet formulas.
-  const safe = /^[=+@\-\t\r]/.test(text) && typeof value !== 'number' ? `'${text}` : text;
+  const safe = /^\s*[=+@\-]|^[\t\r]/.test(text) && typeof value !== 'number' ? `'${text}` : text;
   return `"${safe.replace(/"/g, '""')}"`;
 }).join(',')).join('\r\n');
 
@@ -100,7 +101,11 @@ export function comparisonToCsv(model, pairs, election, comparison, filters) {
     filters.area || 'UK', election.sourceUrl, comparison.sourceUrl];
   const header = ['selected_election', 'baseline_election', 'selected_type', 'baseline_type',
     'selected_boundaries', 'baseline_boundaries', 'area', 'selected_source', 'baseline_source'];
-  if (!model.sameBoundaries) return csv([[...header, 'party', 'selected_seats', 'baseline_seats', 'seat_delta',
+  if (filters.releaseId) {
+    header.push('data_release', 'data_hash');
+    metadata.push(filters.releaseId, filters.hash);
+  }
+  if (!model.sameBoundaries || filters.totals) return csv([[...header, 'party', 'selected_seats', 'baseline_seats', 'seat_delta',
     'selected_vote_share', 'baseline_vote_share', 'vote_share_delta_pp'], ...model.parties.map((row) =>
     [...metadata, row.party, row.selected, row.previous, row.selected - row.previous, row.selectedShare,
       row.previousShare, row.shareDelta === null ? null : row.shareDelta * 100])]);
@@ -112,12 +117,19 @@ export function comparisonToCsv(model, pairs, election, comparison, filters) {
       pair.current.majority, pair.previous.majority, pair.majorityDelta, pair.current.turnout,
       pair.previous.turnout, pair.turnoutDelta === null ? null : pair.turnoutDelta * 100])]);
 }
+export function comparisonFileName(election, comparison, area, report) {
+  const tags = [election?.id || 'election', 'vs', comparison?.id || 'comparison', area, report];
+  return 'genny-tracks-' + tags.filter(Boolean).map((tag) => tag.toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')).join('-');
+}
+
 export function downloadComparisonCsv(model, pairs, election, comparison, filters) {
   const href = URL.createObjectURL(new Blob(['\uFEFF' + comparisonToCsv(model, pairs, election, comparison, filters)],
     { type: 'text/csv;charset=utf-8' }));
   const link = document.createElement('a');
   link.href = href;
-  link.download = `genny-tracks-${election.id}-vs-${comparison.id}.csv`;
+  const report = filters?.totals ? 'parties' : filters?.sort === 'selection' ? 'brief' : 'matched';
+  link.download = comparisonFileName(election, comparison, filters?.area, report) + '.csv';
   document.body.appendChild(link);
   link.click();
   link.remove();

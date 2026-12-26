@@ -1,295 +1,136 @@
-import React, { useMemo, useState } from 'react';
-import BarChart from './BarChart';
+import React, { useState } from 'react';
+import { ArrowRight, Map as MapIcon, Users } from 'lucide-react';
 import { pct, pctAdaptive } from '../lib/analysis';
+import { linearFit, median, censusValue } from '../lib/census';
+import { partyInk } from '../lib/explorer';
+import { CensusRows, MetricNote } from './CensusPanel';
 
-/**
- * Correlation view: put any census metric on the x axis and any election metric
- * on the y axis, then show the seats as a scatter with a fitted trend.
- *
- * This is the payoff of joining census data to results: it turns "which party
- * won where" into questions like whether turnout tracks deprivation.
- *
- * Implemented with plain SVG. Pearson correlation and the least-squares line are
- * both short enough to compute directly, and it avoids a charting dependency.
- */
-
-/** Pearson product-moment correlation coefficient. */
-function pearson(points) {
-  const n = points.length;
-  if (n < 3) return null;
-  const meanX = points.reduce((s, p) => s + p.x, 0) / n;
-  const meanY = points.reduce((s, p) => s + p.y, 0) / n;
-
-  let sxy = 0; let sxx = 0; let syy = 0;
-  for (const p of points) {
-    const dx = p.x - meanX;
-    const dy = p.y - meanY;
-    sxy += dx * dy;
-    sxx += dx * dx;
-    syy += dy * dy;
-  }
-  if (sxx === 0 || syy === 0) return null;
-  return sxy / Math.sqrt(sxx * syy);
+function extent(points, key) {
+  const values = points.map((p) => p[key]);
+  const low = Math.min(...values);
+  const high = Math.max(...values);
+  const span = high - low || Math.max(high * 0.1, 0.05);
+  return [Math.max(0, low - span * 0.07), high + span * 0.07];
 }
 
-/** Least-squares fit, returned as y at xMin and xMax for drawing a line. */
-function fit(points) {
-  const n = points.length;
-  if (n < 2) return null;
-  const meanX = points.reduce((s, p) => s + p.x, 0) / n;
-  const meanY = points.reduce((s, p) => s + p.y, 0) / n;
-  let sxy = 0; let sxx = 0;
-  for (const p of points) {
-    sxy += (p.x - meanX) * (p.y - meanY);
-    sxx += (p.x - meanX) ** 2;
-  }
-  if (sxx === 0) return null;
-  const slope = sxy / sxx;
-  const intercept = meanY - slope * meanX;
-  return { slope, intercept, at: (x) => slope * x + intercept };
-}
-
-/** Rank of a value within an array, as a 0..1 fraction. */
-function rank(sorted, value) {
-  if (!sorted.length) return 0;
-  let lo = 0;
-  let hi = sorted.length;
-  while (lo < hi) {
-    const mid = (lo + hi) >> 1;
-    if (sorted[mid] < value) lo = mid + 1;
-    else hi = mid;
-  }
-  return lo / sorted.length;
-}
-
-const W = 340;
-const H = 260;
-const PAD = { top: 12, right: 12, bottom: 34, left: 44 };
-
-export default function Correlate({ seats, summary, onSelect, selected }) {
-  const metrics = summary?.census?.metrics ?? [];
-
-  const [xKey, setXKey] = useState(metrics[0]?.seatKey ?? 'deprived');
-  const [yKey, setYKey] = useState('winnerShare');
-
-  const Y_AXES = [
-    { key: 'winnerShare', label: 'Winner’s share', format: (v) => pct(v, 0), domain: [0, 1] },
-    { key: 'turnout', label: 'Turnout', format: (v) => pct(v, 0), domain: [0, 1] },
-    { key: 'majorityShare', label: 'Margin', format: (v) => pctAdaptive(v), domain: [0, 0.5] },
-  ];
-  const yAxis = Y_AXES.find((a) => a.key === yKey) ?? Y_AXES[0];
-  const xMetric = metrics.find((m) => m.seatKey === xKey);
-
-  const points = useMemo(() => {
-    if (!seats || !xMetric) return [];
-    const out = [];
-    for (const s of seats) {
-      const x = s.census?.[xMetric.seatKey];
-      const y = s[yAxis.key];
-      if (Number.isFinite(x) && Number.isFinite(y)) out.push({ x, y, seat: s });
+function Scatter({ points, metric, outcome, fit, selected, onFocus, onSelect }) {
+  const [x1, x2] = extent(points, 'x');
+  const [y1, y2] = extent(points, 'y');
+  const x = (value) => 54 + 606 * (value - x1) / (x2 - x1);
+  const y = (value) => 344 - 328 * (value - y1) / (y2 - y1);
+  const ticks = [0, 0.25, 0.5, 0.75, 1];
+  const step = (e) => {
+    if (['ArrowLeft', 'ArrowRight', 'ArrowDown', 'ArrowUp'].includes(e.key)) {
+      e.preventDefault();
+      const i = points.indexOf(selected);
+      const next = i + (['ArrowLeft', 'ArrowUp'].includes(e.key) ? -1 : 1);
+      onFocus(points[(next + points.length) % points.length].seat.id);
     }
-    return out;
-  }, [seats, xMetric, yAxis.key]);
+  };
+  const label = (p) => [p.seat.name, censusValue(metric, p.x), pctAdaptive(p.y)].join(' · ');
+  const xLabel = (n) => metric.unit === 'people' ? Math.round(n).toLocaleString('en-GB') : pct(n, (x2 - x1 < 0.1) ? 2 : 1);
+  return <figure className="scatter-figure">
+    <figcaption>{outcome.label} · 2024</figcaption>
+    <svg className="scatter" viewBox="0 0 710 378" role="img" aria-label={metric.label + ' and ' + outcome.label + ' for ' + points.length + ' seats. Values in the table below.'}>
+      <defs><clipPath id="scatter-clip"><rect x="54" y="16" width="606" height="328" /></clipPath></defs>
+      {ticks.map((k) => {
+        const yi = y1 + (y2 - y1) * k;
+        const xi = x1 + (x2 - x1) * k;
+        return <g key={k}>
+          <line x1="54" y1={y(yi)} x2="660" y2={y(yi)} />
+          <text x="46" y={y(yi) + 5} textAnchor="end">{pct(yi, y2 - y1 < 0.1 ? 2 : 0)}</text>
+          <line x1={x(xi)} x2={x(xi)} y1="16" y2="344" />
+          <text x={x(xi)} y="366" textAnchor="middle">{xLabel(xi)}</text>
+        </g>;
+      })}
+      {points.map((p) => <circle key={p.seat.id} cx={x(p.x)} cy={y(p.y)} r="5.1"
+        onPointerEnter={() => onFocus(p.seat.id)} onClick={() => onFocus(p.seat.id)}
+        fill={partyInk(p.seat.partyGroup, p.seat.colour)}>
+        <title>{label(p)}</title>
+      </circle>)}
+      {fit && <line clipPath="url(#scatter-clip)" className="trend"
+        x1="54" x2="660" y1={y(fit.at(x1))} y2={y(fit.at(x2))} />}
+      <circle className="focus-point" cx={x(selected.x)} cy={y(selected.y)} r="8.5"
+        fill={partyInk(selected.seat.partyGroup, selected.seat.colour)} />
+    </svg>
+    <p className="axis-label">{metric.label}</p>
+    <div className="scatter-selected">
+      <div><strong>{selected.seat.name}</strong>
+        <span><i className="party-dot" style={{ background: partyInk(selected.seat.partyGroup, selected.seat.colour) }} />{selected.seat.partyGroup}</span>
+      </div>
+      <div><small>Census</small><strong>{censusValue(metric, selected.x)}</strong></div>
+      <div><small>Election</small><strong>{pctAdaptive(selected.y)}</strong></div>
+      <button className="btn" onKeyDown={step} onClick={() => onSelect(selected.seat)} aria-describedby="chart-hint">
+        Open seat <ArrowRight /></button>
+    </div>
+    <p className="hint" id="chart-hint">Each dot is one constituency, coloured by winner. Select a dot or focus “Open seat” and use the arrow keys.</p>
+  </figure>;
+}
 
-  const r = useMemo(() => pearson(points), [points]);
-  const line = useMemo(() => fit(points), [points]);
-  const xSorted = useMemo(() => points.map((p) => p.x).sort((a, b) => a - b), [points]);
-
-  if (!metrics.length) {
-    return <p className="hint">No census data is available for this dataset.</p>;
-  }
-
-  const [xLo, xHi] = xMetric.observed;
-  const yLo = yAxis.domain[0];
-  const yHi = yAxis.domain[1];
-
-  const sx = (v) => PAD.left + ((v - xLo) / (xHi - xLo || 1)) * (W - PAD.left - PAD.right);
-  const sy = (v) => H - PAD.bottom - ((v - yLo) / (yHi - yLo || 1)) * (H - PAD.top - PAD.bottom);
-
-  // Group by winning party so the scatter can be coloured consistently.
+function PartyMedians({ points, metric, outcome }) {
   const byParty = new Map();
   for (const p of points) {
-    const g = p.seat.partyGroup;
-    if (!byParty.has(g)) byParty.set(g, []);
-    byParty.get(g).push(p);
+    if (!byParty.has(p.seat.partyGroup)) byParty.set(p.seat.partyGroup, []);
+    byParty.get(p.seat.partyGroup).push(p);
   }
+  return <section className="median-table">
+    <h3>Median by winning party</h3>
+    <p className="hint">{metric.label} and {outcome.label.toLowerCase()} in seats won by each party.</p>
+    <table>
+      <thead><tr><th scope="col">Party</th><th scope="col" className="num">Seats</th><th scope="col" className="num">Census</th>
+        <th scope="col" className="num">Election</th></tr></thead>
+      <tbody>{[...byParty.entries()].sort((a, b) => b[1].length - a[1].length).map(([party, list]) =>
+        <tr key={party}><th scope="row"><div className="party-label">
+          <i className="party-dot" style={{ background: partyInk(party, list[0].seat.colour) }} />{party}</div></th>
+          <td className="num">{list.length}</td><td className="num">{censusValue(metric, median(list.map((p) => p.x)))}</td>
+          <td className="num">{pctAdaptive(median(list.map((p) => p.y)))}</td>
+        </tr>)}</tbody>
+    </table>
+  </section>;
+}
 
-  const trend = line
-    ? [
-      { x: line.at(xLo), y: line.at(xLo) },
-      { x: line.at(xHi), y: line.at(xHi) },
-    ]
-    : null;
-
-  const strength = r === null ? '—' : Math.abs(r) >= 0.6 ? 'strong'
-    : Math.abs(r) >= 0.35 ? 'moderate' : Math.abs(r) >= 0.15 ? 'weak' : 'very weak';
-
-  return (
-    <div className="correlate">
-      <div className="axis-pickers">
-        <label>
-          <span>Census</span>
-          <select value={xKey} onChange={(e) => setXKey(e.target.value)}>
-            {metrics.map((m) => (
-              <option key={m.seatKey} value={m.seatKey}>{m.label}</option>
-            ))}
-          </select>
-        </label>
-        <label>
-          <span>Election</span>
-          <select value={yKey} onChange={(e) => setYKey(e.target.value)}>
-            {Y_AXES.map((a) => (
-              <option key={a.key} value={a.key}>{a.label}</option>
-            ))}
-          </select>
-        </label>
+export default function Correlate({ seats, metrics, metric, outcomes, outcome, points, onSelect, onChange, onOutcome, onView }) {
+  const [focus, setFocus] = useState(null);
+  if (!metric) return <p className="hint">This dataset has no census measures.</p>;
+  const fit = linearFit(points);
+  const r = fit?.r;
+  const selected = points.find((p) => p.seat.id === focus) || points[0];
+  return <>
+    <div className="comparison-controls">
+      <label>Census measure<select value={metric.seatKey} onChange={(e) => onChange(e.target.value)}>
+        {metrics.map((m) => <option key={m.seatKey} value={m.seatKey}>{m.label}</option>)}
+      </select></label>
+      <label>2024 election measure<select value={outcome.key} onChange={(e) => onOutcome(e.target.value)}>
+        {outcomes.map((a) => <option key={a.key} value={a.key}>{a.label}</option>)}
+      </select></label>
+      <div className="row">
+        <button className="btn" onClick={() => onView('census')}><Users />Census profiles</button>
+        <button className="btn" onClick={() => onView('overview')}><MapIcon />Map</button>
       </div>
-
-      <p className="note">{xMetric.hint}. England and Wales only.</p>
-
-      <svg
-        className="scatter"
-        viewBox={`0 0 ${W} ${H}`}
-        role="img"
-        aria-label={`Scatter of ${xMetric.label} against ${yAxis.label}, correlation ${r?.toFixed(2) ?? 'unknown'}`}
-      >
-        {/* Axes */}
-        <line x1={PAD.left} y1={H - PAD.bottom} x2={W - PAD.right} y2={H - PAD.bottom} className="axis" />
-        <line x1={PAD.left} y1={PAD.top} x2={PAD.left} y2={H - PAD.bottom} className="axis" />
-
-        {/* Tick labels */}
-        {[0, 0.5, 1].map((f) => {
-          const value = yLo + f * (yHi - yLo);
-          return (
-            <text key={f} x={PAD.left - 6} y={sy(value) + 3} className="tick" textAnchor="end">
-              {yAxis.format(value)}
-            </text>
-          );
-        })}
-        {[0, 0.5, 1].map((f) => {
-          const value = xLo + f * (xHi - xLo);
-          return (
-            <text key={f} x={sx(value)} y={H - PAD.bottom + 14} className="tick" textAnchor="middle">
-              {pct(value, 0)}
-            </text>
-          );
-        })}
-        <text x={(PAD.left + W - PAD.right) / 2} y={H - 4} className="axis-label" textAnchor="middle">
-          {xMetric.label}
-        </text>
-        <text
-          x={-(PAD.top + (H - PAD.top - PAD.bottom) / 2)}
-          y={12}
-          className="axis-label"
-          textAnchor="middle"
-          transform="rotate(-90)"
-        >
-          {yAxis.label}
-        </text>
-
-        {/* Trend line */}
-        {trend && (
-          <line
-            x1={sx(trend[0].x)} y1={sy(trend[0].y)}
-            x2={sx(trend[1].x)} y2={sy(trend[1].y)}
-            className="trend"
-          />
-        )}
-
-        {/* Points, coloured by winning party */}
-        {[...byParty.entries()]
-          .sort((a, b) => b[1].length - a[1].length)
-          .map(([party, list]) => (
-            <g key={party}>
-              {list.map((p) => {
-                const isSel = selected?.id === p.seat.id;
-                const label = `${p.seat.name}: ${pct(p.x, 1)} ${xMetric.short}, ${yAxis.format(p.y)}`;
-                return (
-                  <circle
-                    key={p.seat.id}
-                    cx={sx(p.x)}
-                    cy={sy(p.y)}
-                    r={isSel ? 4.5 : 2.6}
-                    fill={p.seat.colour}
-                    className="dot"
-                    opacity={isSel ? 1 : 0.62}
-                    tabIndex={0}
-                    role="button"
-                    aria-label={label}
-                    onClick={() => onSelect(isSel ? null : p.seat)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault();
-                        onSelect(isSel ? null : p.seat);
-                      }
-                    }}
-                  >
-                    <title>{label}</title>
-                  </circle>
-                );
-              })}
-            </g>
-          ))}
-      </svg>
-
-      <p className="correlation">
-        <strong>r = {r === null ? '—' : r.toFixed(2)}</strong>
-        <span>{strength} {r === null ? '' : r < 0 ? 'negative' : 'positive'} relationship</span>
-        <span className="muted">{points.length} seats</span>
-      </p>
-
-      <p className="note">
-        {r === null ? 'Not enough overlapping seats to measure a relationship.'
-          : Math.abs(r) < 0.15
-            ? 'Essentially no linear relationship: this census measure did not move the vote much.'
-            : `${xMetric.label} and ${yAxis.label} ${r < 0 ? 'move in opposite directions' : 'move together'} across ${points.length} seats with data. Correlation is not causation; Census 2021 values are aggregated to the 2024 constituency boundaries.`}
-      </p>
-
-      <h3 className="sub">Seats at each end of the census range</h3>
-      <div className="extremes">
-        <div>
-          <h4>Most {xMetric.short}</h4>
-          <ul>
-            {[...points].sort((a, b) => b.x - a.x).slice(0, 5).map((p) => (
-              <li key={p.seat.id}>
-                <button type="button" onClick={() => onSelect(p.seat)}>
-                  <span className="dot" style={{ background: p.seat.colour }} aria-hidden="true" />
-                  {p.seat.name}
-                  <span className="muted">{pct(p.x, 1)}</span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        </div>
-        <div>
-          <h4>Least {xMetric.short}</h4>
-          <ul>
-            {[...points].sort((a, b) => a.x - b.x).slice(0, 5).map((p) => (
-              <li key={p.seat.id}>
-                <button type="button" onClick={() => onSelect(p.seat)}>
-                  <span className="dot" style={{ background: p.seat.colour }} aria-hidden="true" />
-                  {p.seat.name}
-                  <span className="muted">{pct(p.x, 1)}</span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        </div>
-      </div>
-
-      <h3 className="sub">Median {xMetric.short} by winner</h3>
-      <BarChart
-        rows={[...byParty.entries()]
-          .map(([party, list]) => ({
-            key: party,
-            label: party,
-            value: rank(xSorted, list.map((p) => p.x).sort((a, b) => a - b)[Math.floor(list.length / 2)]),
-            colour: list[0].seat.colour,
-          }))
-          .sort((a, b) => b.value - a.value)}
-        ariaLabel={`Median ${xMetric.label} by winning party, as a percentile`}
-        formatValue={(v) => `${Math.round(v * 100)}th pct`}
-      />
     </div>
-  );
+    <section className="compare-panel correlate">
+      <div className="scatter-layout">
+        {selected ? <Scatter {...{ points, metric, outcome, fit, selected, onSelect }} onFocus={setFocus} />
+          : <p className="empty-state">No seats have both values. Choose another measure or clear your filters.</p>}
+        <aside>
+          <h2>Reading the chart</h2>
+          <dl className="comparison-figures" aria-live="polite">
+            <div><dt>Pearson’s r</dt><dd>{fit ? r.toFixed(3) : '—'}</dd></div>
+            <div><dt>Paired seats</dt><dd>{points.length} <small>of {seats.length}</small></dd></div>
+          </dl>
+          <p>{!fit ? 'A correlation needs at least three seats and variation in both measures.' :
+            Math.abs(r) < 0.15 ? 'There is little linear association between these two measures for the selected seats.' :
+            'Seats with higher values for the census measure tend to have ' + (r < 0 ? 'lower' : 'higher') + ' values for the election measure.'}</p>
+          {fit && <p className="hint">The line shows a linear fit. All seats have equal weight. These are area averages. They cannot establish cause or tell us how individuals voted.</p>}
+          {points.length < seats.length && <p className="hint">{seats.length - points.length} excluded for missing data{outcome.party ? ' or because the party did not stand' : ''}.</p>}
+          <p className="hint">2024 constituencies · Census 2021 in England, Wales and Northern Ireland, 2022 in Scotland.</p>
+          <MetricNote metric={metric} />
+        </aside>
+      </div>
+      {selected && <div className="scatter-breakdown">
+        <CensusRows key={metric.seatKey + outcome.key} {...{ metric, outcome, points, onSelect }} onFocus={setFocus} />
+        <PartyMedians {...{ points, metric, outcome }} />
+      </div>}
+    </section>
+  </>;
 }

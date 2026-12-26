@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { readJsonResponse } from './AccessPortal';
+import { readJsonResponse } from '../lib/account-api';
 import './AccessPortal.css';
 
 function localDateAfterDays(days) {
@@ -121,8 +121,7 @@ export default function AdminPortal({ onNavigate }) {
   return (
     <section className="access-portal admin-portal">
       <section className="access-hero">
-        <p className="eyebrow">Private owner area</p>
-        <h2>Account and pilot access</h2>
+        <h1>Account and pilot access</h1>
         <p className="access-intro">Manage temporary manual pilot access. Every successful change is recorded on the server.</p>
       </section>
 

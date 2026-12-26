@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
 import { simulateUniformSwing } from './scenario';
 
-const bundled2024Path = 'build/data/elections/2024.json';
+const bundled2024Path = 'public/data/elections/2024.json';
 
 const bradfordWest = {
   id: 'E08000032', name: 'Bradford West', country: 'England', partyGroup: 'Labour',
@@ -50,7 +50,7 @@ describe('uniform party vote-share change', () => {
   });
 
   test.skipIf(!existsSync(bundled2024Path))('zero change preserves the declared winners and shares in all 650 current seats', () => {
-    const seats = JSON.parse(readFileSync(bundled2024Path, 'utf8'));
+    const { results: seats } = JSON.parse(readFileSync(bundled2024Path, 'utf8'));
     expect(seats).toHaveLength(650);
     const projected = simulateUniformSwing(seats, 'Labour', 0);
     expect(projected.map((seat) => seat.partyGroup)).toEqual(seats.map((seat) => seat.partyGroup));

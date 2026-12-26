@@ -1,6 +1,5 @@
 // @vitest-environment node
-import { readFileSync } from 'node:fs';
-import { DatabaseSync } from 'node:sqlite';
+import { newAccountDatabase, SQLiteD1 } from '../../scripts/test-support/sqlite-d1.mjs';
 import { afterEach, describe, expect, it } from 'vitest';
 import { sha256Hex } from './access.js';
 import { onRequestGet as currentAccount } from '../api/auth/me.js';
@@ -12,30 +11,6 @@ import { onRequestPost as passwordLogin } from '../api/auth/password/login.js';
 import { onRequestPost as ownerInvite } from '../api/auth/owner/invite.js';
 import { onRequestPost as registerOptions } from '../api/auth/register/options.js';
 import { onRequestPost as recoveryOptions } from '../api/auth/owner/recover/options.js';
-
-class D1Statement {
-  constructor(database, sql) { this.database = database; this.sql = sql; this.values = []; }
-  bind(...values) { this.values = values; return this; }
-  first() { return this.database.prepare(this.sql).get(...this.values) || null; }
-  all() { return { results: this.database.prepare(this.sql).all(...this.values) }; }
-  run() { return { meta: { changes: Number(this.database.prepare(this.sql).run(...this.values).changes) } }; }
-}
-
-class SQLiteD1 {
-  constructor(database) { this.database = database; }
-  prepare(sql) { return new D1Statement(this.database, sql); }
-  batch(statements) {
-    this.database.exec('BEGIN');
-    try {
-      const results = statements.map((statement) => statement.run());
-      this.database.exec('COMMIT');
-      return results;
-    } catch (error) {
-      this.database.exec('ROLLBACK');
-      throw error;
-    }
-  }
-}
 
 function cookieValue(response) {
   const lines = response.headers.getSetCookie?.() || [response.headers.get('Set-Cookie') || ''];
@@ -61,13 +36,7 @@ describe('closed-pilot password invitations and authorization', () => {
   afterEach(() => { database?.close(); database = undefined; });
 
   it('creates one owner from a one-time email-bound invite, then supports password login/admin and denies a member', async () => {
-    database = new DatabaseSync(':memory:');
-    database.exec('PRAGMA foreign_keys=ON');
-    for (const migration of [
-      '0001_access.sql', '0002_private_scenarios.sql', '0003_passkeys.sql',
-      '0004_session_auth_method.sql', '0005_invite_password_auth.sql',
-    ]) database.exec(readFileSync(new URL('../../migrations/' + migration, import.meta.url), 'utf8'));
-
+    database = newAccountDatabase();
     const env = {
       DB: new SQLiteD1(database),
       AUTH_RATE_LIMIT_SECRET: 'local-test-only-rate-limit-key-32chars',
@@ -133,12 +102,13 @@ describe('closed-pilot password invitations and authorization', () => {
     }), env });
     expect(wrongPassword.status).toBe(401);
     expect(unknownEmail.status).toBe(401);
-    expect(await wrongPassword.json()).toEqual(await unknownEmail.json());
+    const genericLoginError = await unknownEmail.json();
+    expect(await wrongPassword.json()).toEqual(genericLoginError);
     const oversizedPassword = await passwordLogin({ request: request('/api/auth/password/login', {
       body: { email: 'owner.fixture@example.test', password: 'x'.repeat(129) },
     }), env });
     expect(oversizedPassword.status).toBe(401);
-    expect(await oversizedPassword.json()).toEqual(await unknownEmail.json());
+    expect(await oversizedPassword.json()).toEqual(genericLoginError);
 
     const memberInvite = await createMemberInvite({ request: request('/api/admin/invites', {
       cookie: ownerLoginSession, body: { email: 'member.fixture@example.test' },
@@ -177,12 +147,7 @@ describe('closed-pilot password invitations and authorization', () => {
   }, 45000);
 
   it('rate-limits password attempts and passkey-owner recovery by IP', async () => {
-    database = new DatabaseSync(':memory:');
-    database.exec('PRAGMA foreign_keys=ON');
-    for (const migration of [
-      '0001_access.sql', '0002_private_scenarios.sql', '0003_passkeys.sql',
-      '0004_session_auth_method.sql', '0005_invite_password_auth.sql',
-    ]) database.exec(readFileSync(new URL('../../migrations/' + migration, import.meta.url), 'utf8'));
+    database = newAccountDatabase();
     const env = {
       DB: new SQLiteD1(database), AUTH_RATE_LIMIT_SECRET: 'local-test-only-rate-limit-key-32chars',
       WEBAUTHN_RP_ID: 'preview.example', WEBAUTHN_ORIGIN: 'https://preview.example',

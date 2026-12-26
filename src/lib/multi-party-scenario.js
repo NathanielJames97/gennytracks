@@ -686,7 +686,7 @@ export function simulatePartyShareScenario(seats, {
       scenarioMethodVersion: method,
       scenarioGeography: geography,
       scenarioRegion: useRegional ? seat.country : null,
-      scenarioExcludedParties: heldAtBaseline ? ['GB-only scenario: constituency held at baseline'] : [],
+      scenarioExcludedParties: heldAtBaseline ? [geography + '-only scenario: constituency held at baseline'] : [],
       simulatedCandidates: finalCandidates,
       simulatedPartyShares: Object.fromEntries([...groups.keys()].map((party) => [
         party, (projectedGroups.get(party) || 0) / projectedGroupTotal,

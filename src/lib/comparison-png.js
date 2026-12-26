@@ -1,4 +1,7 @@
-import { regionName } from './comparison';
+import { comparisonFileName, regionName } from './comparison';
+import { COLOURS, setFont, dot, drawWordmark, figureText, rule } from './figure.mjs';
+import { partyInk } from './explorer';
+import { pct } from './analysis';
 
 const WIDTH = 1600;
 const PAD = 48;
@@ -7,18 +10,6 @@ const MAP_TOP = 198;
 const MAP_HEIGHT = 450;
 const PARTY_ROW_HEIGHT = 24;
 const SEAT_ROW_HEIGHT = 24;
-const FONT = 'Arial, sans-serif';
-const COLOURS = {
-  background: '#10141c',
-  panel: '#191f2b',
-  panelAlt: '#151b25',
-  line: '#394353',
-  text: '#f3f5f8',
-  muted: '#aab4c3',
-  accent: '#7f9cff',
-  highlight: '#ffe16b',
-  noResult: '#596273',
-};
 
 function text(value) {
   return value === null || value === undefined || value === '' ? '—' : String(value);
@@ -68,7 +59,7 @@ function boundaryCitation(election, boundarySets, sources) {
     `Boundary set: ${boundaryLabel} · ${sourceLabel}${license} · ${boundaryUrl}`,
     election?.boundaryCaveat || '',
   ].filter(Boolean).join(' — ');
-  return { boundaryLabel, sourceLabel, sourceUrl: boundaryUrl, citation };
+  return { boundaryLabel, sourceLabel, license: source?.license, sourceUrl: boundaryUrl, citation };
 }
 
 function partyRowText(row) {
@@ -113,7 +104,7 @@ function mapFeatures(boundaries, seats, area, resultIds, changedIds, sameBoundar
       feature,
       id,
       name: feature?.properties?.name || seat?.name || id || 'Unknown seat',
-      colour: seat?.colour || COLOURS.noResult,
+      colour: partyInk(seat?.partyGroup, seat?.colour || COLOURS.noResult),
       active: !sameBoundaries || resultIds.has(id),
       changed: sameBoundaries && changedIds.has(id),
     };
@@ -212,10 +203,6 @@ export function buildComparisonPngLayout({
     citations: [currentCitation, comparisonCitation],
     areaPartyTotals: !sameBoundaries,
   };
-}
-
-function setFont(ctx, size, weight = 400) {
-  ctx.font = `${weight} ${size}px ${FONT}`;
 }
 
 function fitText(ctx, value, x, y, maxWidth) {
@@ -352,10 +339,10 @@ function drawMapPanel(ctx, map, panel, width, activeFilters) {
 function drawHeader(ctx, layout) {
   ctx.fillStyle = COLOURS.text;
   setFont(ctx, 36, 700);
-  ctx.fillText(`${layout.electionLabel} versus ${layout.comparisonLabel}`, PAD, 63);
+  fitText(ctx, `${layout.comparisonLabel} to ${layout.electionLabel}`, PAD, 63, WIDTH - PAD * 2);
   ctx.fillStyle = COLOURS.muted;
   setFont(ctx, 16);
-  ctx.fillText(`${layout.electionType} result  ·  ${layout.comparisonType} result  ·  ${layout.filterDescription}`, PAD, 96);
+  fitText(ctx, `${layout.comparisonType} result  ·  ${layout.electionType} result  ·  ${layout.filterDescription}`, PAD, 96, WIDTH - PAD * 2);
   ctx.fillStyle = COLOURS.accent;
   setFont(ctx, 14, 700);
   ctx.fillText(layout.sameBoundaries ? `${layout.filteredPairCount} FILTERED MATCHED SEATS` : 'CROSS-BOUNDARY AREA PARTY TOTALS', PAD, 128);
@@ -376,7 +363,7 @@ function drawCoverage(ctx, layout) {
   ctx.strokeStyle = COLOURS.line;
   ctx.strokeRect(x, y, width, height);
   const half = width / 2;
-  layout.maps.forEach((map, index) => {
+  [...layout.maps].reverse().forEach((map, index) => {
     const coverage = map.coverage;
     const xOffset = x + index * half + 20;
     ctx.fillStyle = COLOURS.text;
@@ -484,9 +471,9 @@ function drawCitations(ctx, layout) {
   ctx.fillText('Sources and boundary citations', x, layout.citationTop + 27);
   const gap = 32;
   const colWidth = (width - gap) / 2;
-  layout.citations.forEach((citation, index) => {
+  [...layout.citations].reverse().forEach((citation, index) => {
     const colX = x + index * (colWidth + gap);
-    const label = index === 0 ? 'Selected election' : 'Comparison election';
+    const label = index === 0 ? 'Baseline election' : 'Selected election';
     ctx.fillStyle = COLOURS.accent;
     setFont(ctx, 13, 700);
     ctx.fillText(label, colX, layout.citationTop + 52);
@@ -496,12 +483,14 @@ function drawCitations(ctx, layout) {
   });
   ctx.fillStyle = COLOURS.muted;
   setFont(ctx, 11);
-  ctx.fillText('GennyTracks · comparison export', x, layout.height - 22);
+  ctx.fillText('GennyTracks · comparison export' + (layout.release ? ' · ' + layout.release : ''), x, layout.height - 22);
 }
 
 export function renderComparisonPng({ ...data } = {}) {
   if (typeof document === 'undefined') throw new Error('PNG export requires a browser document.');
   const layout = buildComparisonPngLayout(data);
+  layout.release = data.researchRelease?.releaseId;
+  if (data.overview) layout.height = 900;
   const canvas = document.createElement('canvas');
   canvas.width = layout.width;
   canvas.height = layout.height;
@@ -509,11 +498,15 @@ export function renderComparisonPng({ ...data } = {}) {
   if (!ctx) throw new Error('This browser could not create a canvas for the comparison PNG.');
   ctx.fillStyle = COLOURS.background;
   ctx.fillRect(0, 0, layout.width, layout.height);
+  if (data.overview) {
+    drawSlide(ctx, layout, data);
+    return { canvas, layout };
+  }
   drawHeader(ctx, layout);
 
   const innerWidth = layout.width - PAD * 2;
   const panelWidth = (innerWidth - GAP) / 2;
-  layout.maps.forEach((map, index) => drawMapPanel(ctx, map, {
+  [...layout.maps].reverse().forEach((map, index) => drawMapPanel(ctx, map, {
     x: PAD + index * (panelWidth + GAP), y: layout.mapTop, width: panelWidth, height: layout.mapHeight,
   }, layout.width, { sameBoundaries: layout.sameBoundaries }));
   drawCoverage(ctx, layout);
@@ -524,6 +517,7 @@ export function renderComparisonPng({ ...data } = {}) {
 }
 
 export async function downloadComparisonPng(data) {
+  await document.fonts?.ready;
   const { canvas } = renderComparisonPng(data);
   const blob = await new Promise((resolve, reject) => {
     if (typeof canvas.toBlob !== 'function') {
@@ -535,9 +529,128 @@ export async function downloadComparisonPng(data) {
   const href = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = href;
-  link.download = `genny-tracks-${data.election?.id || 'election'}-vs-${data.comparison?.id || 'comparison'}.png`;
+  const report = data.overview ? data.votes ? 'vote-share' : 'seats' : 'matched';
+  link.download = comparisonFileName(data.election, data.comparison, data.filters?.area, report) + '.png';
   document.body.appendChild(link);
   link.click();
   link.remove();
   setTimeout(() => URL.revokeObjectURL(href), 1000);
+}
+
+const compactLabel = (title) => title.split(' · ')[0];
+const unique = (values) => [...new Set(values.filter(Boolean))].join('  /  ');
+
+function summaryRows(parties, votes) {
+  const rows = parties.map((row) => ({
+    party: row.party,
+    colour: partyInk(row.party, row.colour),
+    from: votes ? row.previousShare : row.previous,
+    to: votes ? row.selectedShare : row.selected,
+  })).filter((row) => row.from || row.to).sort((a, b) => b.to - a.to || b.from - a.from);
+  if (rows.length <= 9) return rows;
+  const rest = rows.slice(8);
+  const sum = (key) => rest.every((row) => Number.isFinite(row[key]))
+    ? rest.reduce((total, row) => total + row[key], 0) : null;
+  return [...rows.slice(0, 8), { party: 'All remaining parties', from: sum('from'), to: sum('to') }];
+}
+
+function drawSlideTable(ctx, layout, { model, votes }) {
+  const rows = summaryRows(model.parties, votes);
+  const diff = ({ from, to }) => Number.isFinite(to) && Number.isFinite(from) ? to - from : null;
+  const max = Math.max(.0001, ...rows.map((row) => Math.abs(diff(row))));
+  const value = (n) => votes ? pct(n) : String(n);
+  const delta = (n) => {
+    if (n === null) return '—';
+    const magnitude = votes ? (Math.abs(n) * 100).toFixed(1) : String(Math.abs(n));
+    return (+magnitude === 0 ? '' : n > 0 ? '+' : '−') + magnitude;
+  };
+  figureText(ctx, votes ? 'Vote share' : 'Seats won', PAD, 204, 27, 720);
+  const titles = [compactLabel(layout.comparisonLabel), compactLabel(layout.electionLabel), votes ? 'Change (pp)' : 'Change'];
+  const right = [405, 508, 695];
+  titles.forEach((title, i) => figureText(ctx, title, right[i], 203, 19, 600, COLOURS.muted, 'right', i === 1 ? 95 : 130));
+  rule(ctx, PAD, 226, 647);
+  rows.forEach((row, i) => {
+    const y = 262 + 56 * i;
+    if (row.colour) dot(ctx, PAD + 8, y - 8, row.colour, 8);
+    figureText(ctx, row.party, PAD + 29, y, 21, 550, COLOURS.text, 'left', 222);
+    figureText(ctx, value(row.from), right[0], y, 22, 480, COLOURS.muted, 'right');
+    figureText(ctx, value(row.to), right[1], y, 22, 700, COLOURS.text, 'right');
+    const change = diff(row);
+    ctx.fillStyle = COLOURS.line;
+    ctx.fillRect(575, y - 23, 2, 30);
+    ctx.fillStyle = change > 0 ? COLOURS.accent : '#75869a';
+    ctx.fillRect(576, y - 16, 47 * change / max, 16);
+    figureText(ctx, delta(change), right[2], y, 21, 650, change > 0 ? COLOURS.accent : COLOURS.text, 'right', 67);
+    rule(ctx, PAD, y + 20, 647);
+  });
+  // With a short party table, use the space to explain the most common
+  // changes of winner. Each count is a set of seats, never a voter flow.
+  if (!votes && rows.length <= 6 && model.changed) {
+    const paths = new Map();
+    for (const { previous, current, changed } of model.pairs) {
+      if (!changed) continue;
+      const key = previous.partyGroup + ' to ' + current.partyGroup;
+      paths.set(key, (paths.get(key) || 0) + 1);
+    }
+    const shown = [...paths].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 8 - rows.length);
+    const y = 288 + rows.length * 56;
+    figureText(ctx, shown.length === paths.size ? 'Changes of winning party' : 'Most common changes of winning party', PAD, y, 23, 700);
+    shown.forEach(([key, count], index) => {
+      const yy = y + 46 * (index + 1);
+      figureText(ctx, key, PAD, yy, 21, 470, COLOURS.muted, 'left', 515);
+      figureText(ctx, count + (count === 1 ? ' seat' : ' seats'), right[2], yy, 21, 650, COLOURS.text, 'right');
+    });
+  }
+  const incomplete = layout.maps.some(({ coverage }) => coverage.completeVoteSeats < coverage.seats);
+  if (votes && incomplete) figureText(ctx, '— indicates incomplete vote coverage.', PAD, 758, 17, 500, COLOURS.muted);
+}
+
+function drawSlideMap(ctx, map, x) {
+  const width = 397;
+  figureText(ctx, 'Winners in ' + compactLabel(map.title), x, 204, 24, 680);
+  ctx.fillStyle = COLOURS.panel;
+  ctx.fillRect(x, 226, width, 503);
+  const project = mapProjector(map.features, x + 14, 239, width - 28, 475);
+  if (project) {
+    ctx.strokeStyle = COLOURS.background;
+    ctx.lineWidth = map.features.length > 250 ? .4 : 1.35;
+    for (const item of map.features) {
+      ctx.fillStyle = item.colour;
+      drawFeatureGeometry(ctx, item.feature, project);
+    }
+  } else figureText(ctx, 'Map unavailable', x + width / 2, 480, 19, 500, COLOURS.muted, 'center');
+  const { mappedSeats, seats } = map.coverage;
+  const coverage = mappedSeats === seats ? seats + ' seats' : mappedSeats + ' of ' + seats + ' mapped';
+  figureText(ctx, coverage + ' · ' + map.boundaryLabel, x, 758, 17, 500, COLOURS.muted, 'left', width);
+}
+
+function drawSlide(ctx, layout, data) {
+  const { election, comparison, model, filters } = data;
+  const area = filters?.area || 'United Kingdom';
+  const title = area + ' · ' + compactLabel(layout.comparisonLabel) + ' to ' + compactLabel(layout.electionLabel);
+  const note = election.isNotional || comparison.isNotional ? '   ·   2019 notional results estimate votes on 2024 boundaries' : '';
+  const detail = model.sameBoundaries
+    ? model.changed + ' of ' + model.pairs.length + ' matched constituencies changed winning party'
+    : 'Boundaries differ. Only area totals can be compared.'
+      + ([election, comparison].some((x) => x.id === '2001') ? '   ·   2001 combines smaller parties in Other.' : '');
+  figureText(ctx, title, PAD, 73, 44, 755, COLOURS.text, 'left', 1230);
+  drawWordmark(ctx, WIDTH - PAD, 66);
+  figureText(ctx, detail + note, PAD, 118, 24, 460, COLOURS.muted);
+  rule(ctx, PAD, 149, WIDTH - PAD * 2);
+  drawSlideTable(ctx, layout, data);
+  drawSlideMap(ctx, layout.maps[1], 737);
+  drawSlideMap(ctx, layout.maps[0], 1155);
+  rule(ctx, PAD, 786, WIDTH - PAD * 2);
+  const results = [comparison, election];
+  const source = unique(results.map((item) => item.sourceName)) + '  ·  ' + unique(results.map((item) => item.sourceLicense));
+  const boundaries = unique([...layout.citations].reverse().map((item) => [item.sourceLabel, item.license].filter(Boolean).join(' · ')));
+  figureText(ctx, 'Results  ·  ' + source, PAD, 820, 17, 500, COLOURS.muted, 'left', 1130);
+  if (layout.release) figureText(ctx, layout.release, WIDTH - PAD, 820, 17, 600, COLOURS.accent, 'right');
+  setFont(ctx, 17, 500);
+  ctx.fillStyle = COLOURS.muted;
+  if (layout.citations[0].boundaryLabel !== layout.citations[1].boundaryLabel) {
+    [...layout.citations].reverse().forEach((item, i) =>
+      figureText(ctx, item.boundaryLabel + '  ·  ' + [item.sourceLabel, item.license].filter(Boolean).join(' · '),
+        PAD, 847 + i * 25, 17, 500, COLOURS.muted, 'left', WIDTH - PAD * 2));
+  } else wrapText(ctx, 'Boundaries  ·  ' + boundaries, PAD, 849, WIDTH - PAD * 2, 23, 2);
 }

@@ -38,6 +38,18 @@ describe('scenario sharing and exports', () => {
     expect(new URLSearchParams(window.location.search).get('unrelated')).toBe('1');
   });
 
+  test('shortens large Lab links without losing source pins and rejects a truncated replay', () => {
+    window.history.replaceState({}, '', '/gennytracks/');
+    const lab = { releaseId: 'gennytracks-election-lab-v1', region: 'Northern Ireland',
+      historicalReplay: { asOf: '2024-07-04', poll: { values: { 'Sinn Féin': 23.7 } } },
+      sensitivity: { runs: Array(22).fill({ label: 'Regional swing', party: 'Plaid Cymru' }) } };
+    writeShareState({ election: '2024', view: 'lab', lab });
+    expect(window.location.href.length).toBeLessThan(900);
+    expect(readShareState().lab).toEqual(lab);
+    window.history.replaceState({}, '', window.location.href.slice(0, -8));
+    expect(readShareState().lab).toEqual({ invalid: true });
+  });
+
   test('round-trips at most five selected compare places in a replay URL', () => {
     window.history.replaceState({}, '', '/gennytracks/?unrelated=1');
     writeShareState({ election: '2024', view: 'compare', compare: '2019-notional-2024', compareSeats: ['E0001', 'E0002', 'E0002', 'E0003', 'E0004', 'E0005', 'E0006'] });
@@ -128,6 +140,21 @@ describe('scenario sharing and exports', () => {
     expect(csv).toContain('"manual","manual-input","Manual inputs","https://example.test/method"');
     expect(csv).toContain('"Labour absent from declared candidate slate"');
     expect(csv).toContain('https://example.test/source');
+  });
+
+  test('keeps pinned exports consistent and separates retained results from scenario projections', () => {
+    const held = { name: 'Belfast East', scenarioHeldAtBaseline: true, scenarioWinnerChanged: false };
+    const inputs = { method: 'uniform', geography: 'GB', requestedShares: { Labour: 30, Conservative: 40 } };
+    const exportFile = (scenario) => seatsToCsv([held], { id: '2024', label: '2024' }, true, scenario,
+      { releaseId: 'release-1', hash: 'a'.repeat(64) });
+    const first = exportFile({ ...inputs, baselineElection: { id: '2024', label: '2024 general election' } });
+    const replayed = exportFile({ ...inputs, requestedShares: { Conservative: 40, Labour: 30 },
+      regionalShares: {}, runName: 'Private title', comparisonRuns: [{ name: 'Private run' }] });
+    expect(first).toEqual(replayed);
+    expect(replayed).toContain('Outside GB scope. Declared result retained.');
+    expect(replayed).toContain('2024 general election');
+    expect(replayed).not.toContain('Private');
+    expect(csvRowsToText(['delta', 'text'], [[-5, '-4+1']])).toContain(`"-5","'-4+1"`);
   });
 
   test('ignores malformed scenario JSON without losing legacy URL state', () => {

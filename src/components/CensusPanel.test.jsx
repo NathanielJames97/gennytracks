@@ -44,6 +44,6 @@ describe('census presentation', () => {
 
     expect(screen.getByText('Degree-level qualifications or above (Scotland, age 16+)')).toBeInTheDocument();
     expect(screen.getAllByText(/Census 2022/).length).toBeGreaterThan(0);
-    expect(screen.getByText(/Coverage: 650 seats \(England 543, Wales 32, Scotland 57, Northern Ireland 18\)/)).toBeInTheDocument();
+    expect(screen.getByText(/Coverage across the full dataset · England 543, Wales 32, Scotland 57, Northern Ireland 18/)).toBeInTheDocument();
   });
 });

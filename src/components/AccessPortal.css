@@ -1,32 +1,10 @@
-.access-portal {
-  width: min(100%, 980px);
-  margin: 0 auto;
-  padding: clamp(20px, 4vw, 44px);
-  color: var(--text);
-}
-.access-hero { max-width: 720px; margin: 0 auto 26px; text-align: center; }
-.access-hero h2 { margin: 4px 0 12px; font-size: clamp(26px, 4vw, 38px); line-height: 1.12; letter-spacing: -0.03em; }
-.access-intro { max-width: 680px; margin: 0 auto; color: var(--muted); font-size: 16px; line-height: 1.65; }
-.access-badges { display: flex; justify-content: center; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
-.access-badge { border: 1px solid var(--line); border-radius: 999px; padding: 7px 12px; font-size: 12px; font-weight: 650; }
-.access-badge.is-open { color: var(--ok-text); border-color: var(--ok-line); background: var(--ok-dim); }
-.access-badge.is-soon { color: var(--accent-strong); border-color: var(--accent-line); background: var(--accent-dim); }
-.access-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: start; }
-.access-card, .access-open-note {
-  min-width: 0; padding: 20px; border: 1px solid var(--line);
-  border-radius: var(--radius-m); background: var(--panel); box-shadow: var(--shadow-1);
-}
-.access-card h3, .access-open-note h3 { margin: 2px 0 10px; font-size: 18px; }
-.access-card p, .access-open-note p { color: var(--muted); line-height: 1.55; }
-.access-coming { margin: 18px 0 10px !important; color: var(--accent-strong) !important; font-weight: 750; font-size: 20px; }
-.access-fineprint { font-size: 12px; }
 .access-primary, .access-secondary {
   display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 38px;
   padding: 8px 13px; border: 1px solid var(--accent-line); border-radius: var(--radius-s);
-  background: var(--accent-dim); color: var(--accent-strong); font: inherit; font-weight: 650;
+  background: var(--accent); color: white; font: inherit; font-weight: 650;
   text-decoration: none; cursor: pointer;
 }
-.access-primary:hover, .access-secondary:hover:not(:disabled) { border-color: var(--accent); background: var(--panel-3); }
+.access-secondary:hover:not(:disabled) { border-color: var(--accent); background: var(--panel-3); }
 .access-primary:disabled, .access-secondary:disabled { opacity: .55; cursor: not-allowed; }
 .access-secondary { border-color: var(--line); background: var(--panel-2); color: var(--text); }
 .access-open-note { margin-top: 14px; }
@@ -38,7 +16,7 @@
 .access-feedback { padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius-s); background: var(--panel-2); color: var(--text) !important; }
 .passkey-form { display: grid; gap: 10px; margin-top: 14px; }
 .passkey-form label { display: grid; gap: 5px; color: var(--muted); font-size: 12px; font-weight: 600; }
-.passkey-form input { width: 100%; min-width: 0; min-height: 40px; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius-s); background: var(--panel-2); color: var(--text); font: inherit; }
+.passkey-form input { width: 100%; min-width: 0; min-height: 40px; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius-s); background: white; color: var(--text); font: inherit; }
 .account-create { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line-soft); }
 .account-create summary { color: var(--accent-strong); cursor: pointer; font-weight: 650; }
 .passkey-list { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line-soft); }
@@ -59,7 +37,7 @@
 .admin-search label, .admin-grant-defaults label { display: grid; gap: 5px; color: var(--muted); font-size: 12px; font-weight: 600; }
 .admin-search input, .admin-grant-defaults input {
   width: 100%; min-width: 0; height: 38px; padding: 7px 10px; border: 1px solid var(--line);
-  border-radius: var(--radius-s); background: var(--panel-2); color: var(--text); font: inherit;
+  border-radius: var(--radius-s); background: white; color: var(--text); font: inherit;
 }
 .admin-grant-defaults { grid-template-columns: minmax(190px, .6fr) minmax(240px, 1fr); margin: 16px 0; }
 .admin-table-wrap { max-width: 100%; overflow-x: auto; border: 1px solid var(--line-soft); border-radius: var(--radius-s); }
@@ -76,32 +54,35 @@
 .admin-audit-list span { display: block; margin-top: 4px; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
 .admin-return { margin-top: 18px; }
 @media (max-width: 680px) {
-  .access-portal { padding: 20px 14px 32px; }
+
   .access-grid { grid-template-columns: 1fr; }
   .admin-grant-defaults, .admin-search { grid-template-columns: 1fr; }
 }
 
-.private-scenario-library {
-  margin: 20px 0;
-  padding: 18px;
-  border: 1px solid var(--accent-line);
-  border-radius: var(--radius-m);
-  background: linear-gradient(145deg, var(--panel), var(--panel-2));
-}
-.private-library-heading { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
-.private-library-heading h2 { margin: 2px 0 0; font-size: 19px; }
-.private-label { flex: 0 0 auto; padding: 5px 9px; border: 1px solid var(--ok-line); border-radius: 999px; color: var(--ok-text); font-size: 11px; font-weight: 700; }
-.private-library-note { max-width: 760px; color: var(--muted); }
-.private-save-form { display: flex; align-items: end; gap: 10px; margin: 14px 0; }
-.private-save-form label { display: grid; flex: 1; gap: 5px; color: var(--muted); font-size: 12px; font-weight: 600; }
-.private-save-form input { min-width: 0; height: 38px; padding: 7px 10px; border: 1px solid var(--line); border-radius: var(--radius-s); background: var(--panel-2); color: var(--text); font: inherit; }
-.private-saved-table-wrap { max-width: 100%; overflow-x: auto; border: 1px solid var(--line-soft); border-radius: var(--radius-s); }
-.private-saved-table { width: 100%; min-width: 700px; border-collapse: collapse; font-size: 12px; }
-.private-saved-table th, .private-saved-table td { padding: 9px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line-soft); overflow-wrap: anywhere; }
-.private-saved-table th { color: var(--muted); background: var(--panel-2); font-size: 10px; text-transform: uppercase; letter-spacing: .04em; }
-.private-saved-table tr:last-child td { border-bottom: 0; }
-@media (max-width: 620px) {
-  .private-scenario-library { padding: 14px; }
-  .private-library-heading { align-items: flex-start; flex-direction: column; }
-  .private-save-form { align-items: stretch; flex-direction: column; }
-}
+.access-portal { width: min(100%, 1080px); margin: auto; }
+.access-hero { margin-block: 20px 24px; }
+.access-hero p { margin-top: 8px; color: var(--muted); }
+.access-grid { display: grid; grid-template-columns: 1.12fr 1fr; gap: clamp(25px, 5vw, 78px); align-items: start; }
+.access-card { padding: var(--space); border: 1px solid var(--line); border-radius: var(--radius-l); background: var(--panel); box-shadow: var(--shadow-1); }
+.access-card + .access-card { margin-top: 18px; }
+.access-card > :is(p, form, div, button, details) { margin-top: 14px; }
+.access-card p, .access-guide p, .access-open-note p { color: var(--muted); line-height: 1.55; }
+.access-card .access-account-email { margin-top: 2px; }
+.access-card h3 { font-size: 19px; letter-spacing: -.02em; }
+.access-primary:hover { background: var(--accent-strong); }
+.access-secondary:hover:not(:disabled) { border-color: var(--accent-line); background: var(--accent-dim); }
+.access-card .passkey-form { gap: 14px; }
+.passkey-form :is(input, button) { min-height: 43px; }
+.access-fineprint { font-size: 13px; }
+.access-guide { padding-top: 10px; }
+.access-guide h2 { display: flex; align-items: center; gap: 8px; }
+.access-guide h2 + p { margin-top: 14px; }
+.access-guide ul { padding: 0; list-style: none; margin: 22px 0 8px; }
+.access-guide li { display: flex; align-items: start; gap: 16px; padding-block: 15px; border-top: 1px solid var(--line); }
+.access-guide svg { color: var(--accent); flex-shrink: 0; }
+.access-guide li strong { display: block; margin-bottom: 4px; font-size: 16px; }
+.access-open-note { padding-block: 22px; margin-top: 28px; border-top: 1px solid var(--line); }
+.access-open-note p { margin: 10px 0 16px; max-width: 78ch; }
+.access-open-note .row { flex-wrap: wrap; }
+.admin-portal .access-card > :is(.admin-search, .admin-grant-defaults) label { font-size: 14px; }
+@media (max-width: 770px) { .access-grid { grid-template-columns: minmax(0, 1fr); } }

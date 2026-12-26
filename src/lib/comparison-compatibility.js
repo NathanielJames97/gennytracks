@@ -35,9 +35,9 @@ export function filterComparisonChoices(elections, current, compatibleOnly = fal
 
 /**
  * Keep the selected comparison while it remains visible. If a current-election
- * change or compatible-only filter removes it, prefer the established notional
- * 2024 baseline when available, then the first remaining option. Return an
- * empty string when there are no comparisons to select.
+ * change or compatible-only filter removes it, prefer a compatible notional
+ * baseline, then the nearest earlier result on those boundaries. For the first
+ * election on a boundary set the closest later election is the only option.
  */
 export function resolveComparisonChoice(elections, current, selectedId, compatibleOnly = false,
   preferredId = DEFAULT_PREFERRED_COMPARISON_ID) {
@@ -47,15 +47,19 @@ export function resolveComparisonChoice(elections, current, selectedId, compatib
   const preferred = options.find((item) => item.id === preferredId && item.boundaryCompatible);
   if (preferred) return preferred.id;
 
-  const newestCompatible = options
+  const closestCompatible = options
     .filter((item) => item.boundaryCompatible)
     .map((item, index) => ({ item, index, year: Number(item.year) }))
     .sort((a, b) => {
-      const aYear = Number.isFinite(a.year) ? a.year : Number.NEGATIVE_INFINITY;
-      const bYear = Number.isFinite(b.year) ? b.year : Number.NEGATIVE_INFINITY;
-      return bYear - aYear || a.index - b.index;
+      const year = Number(current?.year);
+      const rank = (candidate) => {
+        if (!Number.isFinite(candidate)) return Infinity;
+        if (!Number.isFinite(year)) return -candidate;
+        return candidate <= year ? year - candidate : 10000 + candidate - year;
+      };
+      return rank(a.year) - rank(b.year) || a.index - b.index;
     })[0]?.item;
-  if (newestCompatible) return newestCompatible.id;
+  if (closestCompatible) return closestCompatible.id;
 
   return compatibleOnly ? '' : options[0]?.id || '';
 }

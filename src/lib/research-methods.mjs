@@ -9,3 +9,6 @@ export const RESEARCH_METHODS = Object.freeze({
   discovery: 'release-seeded-national-discovery-v2',
   classroom: 'classroom-release-seeded-comparison-v1',
 });
+
+// Version of the saved view only. Saving a totals table changes no data or election method.
+export const PARTY_TOTALS_STATE = 'party-totals-v1';

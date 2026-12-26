@@ -260,7 +260,10 @@ export function classroomAssignmentUrl(href, {
     throw new Error('A valid date, scope, method, and complete data release pin are required for an assignment link.');
   }
   const url = new URL(href);
-  ['scenario', 'lab', 'swing', 'swingParty', 'projection', 'compare', 'compareSeats', 'compareArea', 'compareChanges', 'compareQuery', 'compareSort', 'compareCompatible', 'seat', 'party', 'region', 'q', 'researchDraft', 'storyDraft', 'classTitle', 'classObjective', 'classSessionMethod'].forEach((key) => url.searchParams.delete(key));
+  // Generated student links always start from a clean route. Never include an
+  // account token, an unrelated study, or a private fragment from this page.
+  url.search = '';
+  url.hash = '';
   url.searchParams.set('view', 'discovery');
   url.searchParams.set('election', '2024');
   url.searchParams.set('discoveryDate', date);

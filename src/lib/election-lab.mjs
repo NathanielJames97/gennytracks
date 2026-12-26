@@ -18,7 +18,7 @@ const ENGLAND_REGION_ORDER = [
 ];
 const REGION_ORDER = [...ENGLAND_REGION_ORDER, 'Wales', 'Scotland', 'Northern Ireland'];
 
-function normalizedRegion(seat) {
+export function normalizedRegion(seat) {
   if (seat.country === 'Northern Ireland' || seat.countryCode === 'NI') return 'Northern Ireland';
   if (seat.country === 'Wales') return 'Wales';
   if (seat.country === 'Scotland') return 'Scotland';
@@ -51,7 +51,7 @@ function compareQuotients(a, b) {
 }
 
 /** Allocate a region's seats with the D’Hondt highest-averages rule. */
-export function allocateDhondt(lists, seatCount) {
+export function allocateDhondt(lists, seatCount, onAward) {
   if (!Array.isArray(lists)) throw new TypeError('D’Hondt lists must be an array.');
   if (!Number.isSafeInteger(seatCount) || seatCount < 0) throw new RangeError('Seat count must be a non-negative integer.');
   const ids = new Set();
@@ -69,7 +69,9 @@ export function allocateDhondt(lists, seatCount) {
   for (let seat = 0; seat < seatCount; seat += 1) {
     const winner = allocatedLists.filter((list) => list.votes > 0).sort(compareQuotients)[0];
     if (!winner) throw new Error('No positive-vote list remains for the next seat.');
+    // The explainer follows the exact awards, including the documented tie break.
     winner.allocated += 1;
+    onAward?.({ seat: seat + 1, id: winner.id, label: winner.label, votes: winner.votes, divisor: winner.allocated });
   }
   return allocatedLists.map(({ allocated, ...list }) => ({ ...list, seats: allocated }));
 }

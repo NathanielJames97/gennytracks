@@ -1,6 +1,5 @@
 // @vitest-environment node
-import { readFileSync } from 'node:fs';
-import { DatabaseSync } from 'node:sqlite';
+import { newAccountDatabase, SQLiteD1 } from '../../scripts/test-support/sqlite-d1.mjs';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { sha256Base64Url, sha256Hex } from './access.js';
@@ -12,33 +11,6 @@ import { onRequestGet as beginGoogleLogin } from '../api/auth/google.js';
 import { onRequestGet as finishGoogleLogin } from '../api/auth/callback.js';
 import { onRequestGet as getCurrentAccount } from '../api/auth/me.js';
 import { onRequestPost as logout } from '../api/auth/logout.js';
-
-class D1Statement {
-  constructor(database, sql) { this.database = database; this.sql = sql; this.values = []; }
-  bind(...values) { this.values = values; return this; }
-  first() { return this.database.prepare(this.sql).get(...this.values) || null; }
-  all() { return { results: this.database.prepare(this.sql).all(...this.values) }; }
-  run() {
-    const result = this.database.prepare(this.sql).run(...this.values);
-    return { meta: { changes: Number(result.changes) } };
-  }
-}
-
-class SQLiteD1 {
-  constructor(database) { this.database = database; }
-  prepare(sql) { return new D1Statement(this.database, sql); }
-  batch(statements) {
-    this.database.exec('BEGIN');
-    try {
-      const results = statements.map((statement) => statement.run());
-      this.database.exec('COMMIT');
-      return results;
-    } catch (error) {
-      this.database.exec('ROLLBACK');
-      throw error;
-    }
-  }
-}
 
 function makeRequest(path, token, method = 'GET', body) {
   const headers = { Origin: 'https://preview.example' };
@@ -54,12 +26,7 @@ describe('D1 schema and persisted access routes', () => {
   afterEach(() => { database?.close(); database = undefined; });
 
   it('completes Google state/PKCE login, creates a hashed session, and rejects callback replay', async () => {
-    database = new DatabaseSync(':memory:');
-    database.exec('PRAGMA foreign_keys=ON');
-    database.exec(readFileSync(new URL('../../migrations/0001_access.sql', import.meta.url), 'utf8'));
-    database.exec(readFileSync(new URL('../../migrations/0002_private_scenarios.sql', import.meta.url), 'utf8'));
-    database.exec(readFileSync(new URL('../../migrations/0003_passkeys.sql', import.meta.url), 'utf8'));
-    database.exec(readFileSync(new URL('../../migrations/0004_session_auth_method.sql', import.meta.url), 'utf8'));
+    database = newAccountDatabase();
     const db = new SQLiteD1(database);
     const env = { DB: db, GOOGLE_CLIENT_ID: 'test-client.apps.googleusercontent.com', GOOGLE_CLIENT_SECRET: 'test-client-secret' };
 
@@ -162,14 +129,8 @@ describe('D1 schema and persisted access routes', () => {
     expect(database.prepare('SELECT revoked_at FROM sessions').get().revoked_at).toBeTruthy();
   });
 
-  it('applies both migrations and persists only each entitled user’s private saves', async () => {
-    database = new DatabaseSync(':memory:');
-    database.exec('PRAGMA foreign_keys=ON');
-    database.exec(readFileSync(new URL('../../migrations/0001_access.sql', import.meta.url), 'utf8'));
-    database.exec(readFileSync(new URL('../../migrations/0002_private_scenarios.sql', import.meta.url), 'utf8'));
-    database.exec(readFileSync(new URL('../../migrations/0003_passkeys.sql', import.meta.url), 'utf8'));
-    database.exec(readFileSync(new URL('../../migrations/0004_session_auth_method.sql', import.meta.url), 'utf8'));
-
+  it('applies all migrations and persists only each entitled user’s private saves', async () => {
+    database = newAccountDatabase();
     const db = new SQLiteD1(database);
     const now = Math.floor(Date.now() / 1000);
     const identities = [
