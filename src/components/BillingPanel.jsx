@@ -38,6 +38,7 @@ export default function BillingPanel({authenticated,status,onRefresh}) {
   return <section className="billing-panel access-card" aria-labelledby="billing-title">
     <div className="between"><h2 id="billing-title">Plans and licences</h2>{enabled?<span className="billing-badge">{live?'Paid beta':'Test environment'}</span>:<span className="billing-badge">Coming soon</span>}</div>
     <p>{enabled?(live?'Individual subscriptions renew monthly unless cancelled. This initial paid beta is available to invited accounts.':'This preview uses Stripe test payments. No real payment is taken.'):'Paid access is not yet available. Explore the free atlas while the new research tools are prepared.'}</p>
+    {live&&<p className="access-feedback"><a href="/legal/terms">Subscription terms</a> · <a href="/legal/privacy">Privacy notice</a></p>}
     {authenticated&&enabled&&returned&&status?.status!=='active'&&<p role="status">Stripe is confirming your subscription. Access appears only after confirmation. <button className="link" type="button" onClick={onRefresh}>Refresh billing status</button></p>}
     {authenticated&&enabled&&<div className="billing-status">
       <strong>Current plan: {PLANS[current]?.name||'Free'}</strong>

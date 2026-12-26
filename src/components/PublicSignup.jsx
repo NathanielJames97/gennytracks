@@ -41,6 +41,7 @@ export default function PublicSignup({onCreated,enabled,onFlowChange}) {
     setToken(value);setManual('');setMessage('');setShowCode(false);onFlowChange?.(true);
   };
   return <section>
+    {window.location.origin==='https://gennytracks.co.uk'&&<p>Read our <a href="/legal/privacy">privacy notice</a> before creating an account.</p>}
     {!mode?<div className="access-actions"><button type="button" className="access-secondary" onClick={()=>select('signup')}>Create a free account</button>
       <button type="button" className="link" onClick={()=>select('reset')}>Forgot your password?</button>
       <button type="button" className="link" onClick={()=>{select('signup');setShowCode(true);}}>Already have a verification code?</button></div>:

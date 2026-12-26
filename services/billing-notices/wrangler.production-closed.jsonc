@@ -1,0 +1,38 @@
+{
+  "account_id": "19e6ea30c371c0b70902a3c853aa8f2c",
+  "main": "index.mjs",
+  "compatibility_date": "2026-12-26",
+  "workers_dev": false,
+  "preview_urls": false,
+  "send_email": [
+    {
+      "name": "EMAIL",
+      "allowed_sender_addresses": [
+        "verify@mail.gennytracks.co.uk"
+      ],
+      "remote": false
+    }
+  ],
+  "triggers": {
+    "crons": []
+  },
+  "name": "gennytracks-billing-notices",
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "gennytracks-accounts-prod",
+      "database_id": "667faee1-bbbb-4909-bd9f-10b3d14be62a",
+      "remote": false
+    }
+  ],
+  "vars": {
+    "NOTICE_MODE": "live",
+    "NOTICE_LIVE_ENABLED": "false",
+    "NOTICE_ORIGIN": "https://gennytracks.co.uk",
+    "NOTICE_FROM": "verify@mail.gennytracks.co.uk",
+    "NOTICE_OPERATOR": "",
+    "NOTICE_SUPPORT": "",
+    "NOTICE_TERMS_TEXT": "",
+    "NOTICE_TERMS_VERSION": ""
+  }
+}

@@ -1,0 +1,105 @@
+{
+  "purpose": "Production preparation only. Do not apply or deploy without approval. Closed gates are intentional.",
+  "verifiedAt": "2026-12-26",
+  "source": "release/billing-production-1226",
+  "testedRuntime": "68d506b0611cfe6c2c02c4a846d850a12199484f",
+  "production": {
+    "pagesProject": "gennytracks",
+    "branch": "main",
+    "baselineDeployment": "1c9d1a7e-ecb8-4462-b151-f664d3a936eb",
+    "origin": "https://gennytracks.co.uk",
+    "database": {
+      "id": "667faee1-bbbb-4909-bd9f-10b3d14be62a",
+      "name": "gennytracks-accounts-prod",
+      "lastVerifiedMigration": 5,
+      "targetMigration": 10
+    },
+    "preserveSecretBindings": [
+      "AUTH_RATE_LIMIT_SECRET",
+      "STRIPE_SECRET_KEY",
+      "STRIPE_WEBHOOK_SECRET"
+    ],
+    "stagedPlainTextVars": {
+      "BILLING_MODE": "off",
+      "BILLING_LIVE_ENABLED": "false",
+      "BILLING_LIVE_SALES_ENABLED": "false",
+      "BILLING_OPERATIONS_ENABLED": "false",
+      "BILLING_TERMS_READY": "false",
+      "BILLING_NOTICES_READY": "false",
+      "BILLING_LIVE_ORIGIN": "https://gennytracks.co.uk",
+      "BILLING_LIVE_PILOT_EMAILS": "",
+      "SIGNUP_ENABLED": "false",
+      "SIGNUP_LIVE_ENABLED": "false",
+      "SIGNUP_ORIGIN": "https://gennytracks.co.uk",
+      "SIGNUP_LIVE_RECIPIENTS": "",
+      "OWNER_VERIFIED_SIGNUP_ENABLED": "false",
+      "ORGANISATIONS_ENABLED": "false",
+      "WEBAUTHN_ORIGIN": "https://gennytracks.co.uk",
+      "WEBAUTHN_RP_ID": "gennytracks.co.uk",
+      "LEGAL_PUBLISHED": "false",
+      "STRIPE_PLUS_PRICE_ID": "price_1Ur4JMBwgHPh2fjcKmaht6Nx",
+      "STRIPE_PRO_PRICE_ID": "price_1Ur4JOBwgHPh2fjcw3HgiS6r",
+      "STRIPE_INSTITUTIONAL_PRICE_ID": "price_1Ur4JQBwgHPh2fjckXYUikPf",
+      "STRIPE_PORTAL_CONFIGURATION_ID": "bpc_1Ur4JlBwgHPh2fjc2kBKBZsR"
+    },
+    "pendingServiceBinding": {
+      "name": "ACCOUNT_MAILER",
+      "service": "gennytracks-account-mailer",
+      "environment": "production"
+    }
+  },
+  "stripe": {
+    "account": "acct_1UqvqABwgHPh2fjc",
+    "livemode": true,
+    "webhook": {
+      "id": "we_1Ur4KjBwgHPh2fjcYzbuijBy",
+      "enabled": false,
+      "url": "https://gennytracks.co.uk/api/billing/webhook",
+      "events": [
+        "checkout.session.completed",
+        "checkout.session.async_payment_succeeded",
+        "checkout.session.async_payment_failed",
+        "checkout.session.expired",
+        "customer.subscription.created",
+        "customer.subscription.updated",
+        "customer.subscription.deleted",
+        "invoice.paid",
+        "invoice.payment_failed",
+        "invoice.upcoming",
+        "charge.refunded",
+        "charge.dispute.created",
+        "radar.early_fraud_warning.created"
+      ]
+    }
+  },
+  "legal": {
+    "defaultPublished": false,
+    "termsUrl": "https://gennytracks.co.uk/legal/terms",
+    "privacyUrl": "https://gennytracks.co.uk/legal/privacy",
+    "requiredPublicValues": [
+      "LEGAL_TRADER_NAME",
+      "LEGAL_SERVICE_ADDRESS",
+      "LEGAL_SUPPORT_EMAIL",
+      "LEGAL_EFFECTIVE_DATE",
+      "BILLING_TERMS_VERSION",
+      "BILLING_TERMS_PUBLIC_TEXT",
+      "LEGAL_PRIVACY_VERSION",
+      "LEGAL_PRIVACY_PUBLIC_TEXT"
+    ],
+    "noticeWorkerRequiresMatching": [
+      "NOTICE_OPERATOR",
+      "NOTICE_SUPPORT",
+      "NOTICE_TERMS_VERSION",
+      "NOTICE_TERMS_TEXT"
+    ],
+    "instructions": "Only approved public data goes in these fields. Do not use private home address or an invented entity. Do not paste keys or private data. Keep signup and paid checkout closed until reviewed, rendered and verified. Terms/notice texts must match exactly. Stripe terms URL must be configured and verified before enabling sales."
+  },
+  "workers": {
+    "mailer": "services/account-mailer/wrangler.production-closed.jsonc",
+    "notices": "services/billing-notices/wrangler.production-closed.jsonc",
+    "defaultDispatch": false,
+    "publicRoutes": false,
+    "cron": [],
+    "scope": "Sender binding only; mailer requires approved recipient allowlist at application layer. Before first named pilot, add approved destination list to both native send bindings and mailer vars. Retain transactional notice access for already-paid customers after sales close."
+  }
+}

@@ -1,0 +1,27 @@
+{
+  "account_id": "19e6ea30c371c0b70902a3c853aa8f2c",
+  "main": "index.mjs",
+  "compatibility_date": "2026-12-26",
+  "workers_dev": false,
+  "preview_urls": false,
+  "send_email": [
+    {
+      "name": "EMAIL",
+      "allowed_sender_addresses": [
+        "verify@mail.gennytracks.co.uk"
+      ],
+      "remote": false
+    }
+  ],
+  "triggers": {
+    "crons": []
+  },
+  "name": "gennytracks-account-mailer",
+  "vars": {
+    "MAILER_MODE": "live",
+    "MAIL_LIVE_ENABLED": "false",
+    "MAIL_ORIGIN": "https://gennytracks.co.uk",
+    "MAIL_FROM": "verify@mail.gennytracks.co.uk",
+    "MAIL_LIVE_RECIPIENTS": ""
+  }
+}

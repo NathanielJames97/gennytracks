@@ -1,5 +1,6 @@
 import { organisationsEnabled, organisationEntitled } from './organisation-entitlements.js';
 import { PLAN_ORDER, planAllows } from '../../src/lib/billing-plans.mjs';
+import { publicLegalReady } from './public-legal.js';
 
 // Paid capabilities are bound to an explicit origin. Production requires
 // a separate mode and explicit gate; sandbox IDs and keys cannot cross it.
@@ -21,7 +22,7 @@ export function salesOpen(request,env,session=null){
   const mode=billingMode(request,env);
   if(!mode)return false;
   if(mode==='sandbox')return true;
-  if(env.BILLING_LIVE_SALES_ENABLED!=='true'||env.BILLING_TERMS_READY!=='true'||env.BILLING_OPERATIONS_ENABLED!=='true'||env.BILLING_NOTICES_READY!=='true'||!env.BILLING_TERMS_VERSION)return false;
+  if(env.BILLING_LIVE_SALES_ENABLED!=='true'||env.BILLING_TERMS_READY!=='true'||env.BILLING_OPERATIONS_ENABLED!=='true'||env.BILLING_NOTICES_READY!=='true'||!env.BILLING_TERMS_VERSION||!publicLegalReady(env))return false;
   // First launch is a named pilot: enable paid checkout for individually
   // cleared customers while location/tax and commercial terms are reviewed.
   const allowed=String(env.BILLING_LIVE_PILOT_EMAILS||'').split(',').map(s=>s.trim().toLowerCase()).filter(Boolean);
