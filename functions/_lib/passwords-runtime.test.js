@@ -1,13 +1,12 @@
 // @vitest-environment node
 import { expect,it } from 'vitest';
-import { createPasswordRecord,verifyPassword,PASSWORD_ITERATIONS } from './passwords.js';
-it('native PBKDF2 preserves the exact WebCrypto 600k SHA-256 password record',async()=>{
+import { createPasswordRecord,verifyPassword } from './passwords.js';
+import { scryptSync } from 'node:crypto';
+it('uses a versioned OWASP-alternative scrypt verifier and rejects wrong credentials',async()=>{
   const password='fixture secure passphrase only',record=await createPasswordRecord(password);
-  expect(record.iterations).toBe(PASSWORD_ITERATIONS);
-  const salt=Buffer.from(record.salt,'base64url');
-  const key=await crypto.subtle.importKey('raw',new TextEncoder().encode(password),'PBKDF2',false,['deriveBits']);
-  const expected=await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt,iterations:600000},key,256);
-  expect(record.passwordHash).toBe(Buffer.from(expected).toString('base64url'));
+  expect(record.passwordHash).toMatch(/^scrypt-v1\$[A-Za-z0-9_-]{43}$/);
+  const expected=scryptSync(password,Buffer.from(record.salt,'base64url'),32,{N:16384,r:8,p:5,maxmem:32*1024*1024});
+  expect(record.passwordHash).toBe('scrypt-v1$'+expected.toString('base64url'));
   expect(await verifyPassword(password,{salt:record.salt,password_hash:record.passwordHash,iterations:record.iterations})).toBe(true);
   expect(await verifyPassword('incorrect passphrase',{salt:record.salt,password_hash:record.passwordHash,iterations:record.iterations})).toBe(false);
 });

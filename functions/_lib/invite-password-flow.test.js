@@ -73,7 +73,8 @@ describe('closed-pilot password invitations and authorization', () => {
     const passwordRow = database.prepare('SELECT password_hash, salt, iterations FROM account_passwords').get();
     expect(passwordRow.password_hash).not.toBe(ownerPassword);
     expect(passwordRow.salt).not.toBe(ownerPassword);
-    expect(passwordRow.iterations).toBe(600000);
+    expect(passwordRow.password_hash).toMatch(/^scrypt-v1\$/);
+    expect(passwordRow.iterations).toBe(100000); // legacy schema field; marker defines scrypt parameters
     expect(database.prepare('SELECT subject FROM site_owner WHERE singleton_id=1').get()).toBeTruthy();
 
     const ownerMe = await currentAccount({ request: request('/api/auth/me', { method: 'GET', cookie: ownerSession, body: undefined }), env });
