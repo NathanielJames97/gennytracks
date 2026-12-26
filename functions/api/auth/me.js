@@ -1,5 +1,6 @@
 import { json, requireDatabase, getSession, isOwnerSubject } from '../../_lib/access.js';
-import { billingReady, paidPlan } from '../../_lib/billing-access.js';
+import { billingReady, paidPlan, billingMode, salesOpen } from '../../_lib/billing-access.js';
+import { operationsEnabled } from '../../_lib/billing-operations.js';
 import { orgPreview } from '../../_lib/organisations.js';
 import { signupEnabled } from '../../_lib/signup.js';
 
@@ -18,10 +19,10 @@ export async function onRequestGet({ request, env }) {
       && typeof env.OWNER_SETUP_TOKEN === 'string' && env.OWNER_SETUP_TOKEN.length >= 32;
     const canBill = billingReady(request, env);
     const signup = signupEnabled(request, env);
-    const commerce = { ...(orgPreview(request, env) ? { organisationsEnabled: true } : {}), ...(signup ? { signupEnabled: true } : {}), ...(canBill ? { billing: { enabled: true, tier: 'free', status: 'none' } } : {}) };
+    const commerce = { ...(orgPreview(request, env) ? { organisationsEnabled: true } : {}), ...(signup ? { signupEnabled: true } : {}), ...(canBill ? { billing: { enabled: true, tier: 'free', status: 'none',mode:billingMode(request,env),checkoutAvailable:false } } : {}) };
     if (!session) return json({ authenticated: false, ownerSetupAvailable, ...commerce });
     if (canBill) {
-      try { commerce.billing = { enabled: true, ...(await paidPlan(env.DB, session.subject)) }; }
+      try { commerce.billing = { enabled: true, mode:billingMode(request,env),checkoutAvailable:salesOpen(request,env,session),operationsEnabled:operationsEnabled(request,env), ...(await paidPlan(env.DB, session.subject)) }; }
       catch { commerce.billing = { enabled: false, tier: 'free', status: 'unavailable' }; }
     }
 

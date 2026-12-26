@@ -1,0 +1,31 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { newAccountDatabase,SQLiteD1 } from './test-support/sqlite-d1.mjs';
+import { sha256Hex } from '../functions/_lib/access.js';
+import { onRequestPost as sweep } from '../functions/api/research/swing-sweep.js';
+import { onRequestPost as cohort } from '../functions/api/research/cohorts.js';
+import { onRequestGet as list,onRequestDelete as erase } from '../functions/api/research/experiments.js';
+const db=newAccountDatabase(),now=Math.floor(Date.now()/1000),origin='https://fixture.gennytracks.pages.dev';
+const env={DB:new SQLiteD1(db),BILLING_MODE:'sandbox',BILLING_TEST_ORIGIN:origin,ASSETS:{async fetch(r){try{return new Response(readFileSync(new URL('../dist'+new URL(r.url).pathname,import.meta.url)),{status:200});}catch{return new Response('',{status:404});}}}};
+for(const who of ['pro','plus','outsider']){
+ db.prepare('INSERT INTO accounts(sub,email,display_name,created_at,updated_at) VALUES(?,?,?,?,?)').run(who,who+'@example.test',who,now,now);
+ db.prepare('INSERT INTO sessions(token_hash,subject,created_at,expires_at,auth_method) VALUES(?,?,?,?,?)').run(await sha256Hex(who),who,now,now+3600,'password');
+ if(who!=='outsider')db.prepare('INSERT INTO billing_subscriptions VALUES(?,?,?,?,?,?,?)').run('sub_'+who,who,who,'active',now+3600,0,now);
+}
+const release=JSON.parse(readFileSync(new URL('../dist/data/research-release.json',import.meta.url)));
+const r=async(handler,who,path,method,body)=>{const req=new Request(origin+path,{method,headers:{Origin:origin,'Content-Type':'application/json',Cookie:'gt_session='+who},...(body===undefined?{}:{body:JSON.stringify(body)})});const res=await handler({request:req,env});return {status:res.status,data:await res.json()};};
+const c={releaseId:release.releaseId,hash:release.contentHash,electionId:'2024',baselineId:'2019-notional-2024',a:{name:'Changed',outcome:'changed'},b:{name:'Held',outcome:'held'},saveName:'UK changed v held'};
+const result=await r(cohort,'pro','/api/research/cohorts','POST',c);assert.equal(result.status,200,JSON.stringify(result));assert.equal(result.data.report.a.summary.count,304);
+const id=result.data.saved.id;
+assert.equal((await r(cohort,'plus','/api/research/cohorts','POST',c)).status,403);
+const saved=(await r(list,'pro','/api/research/experiments?kind=cohort','GET')).data.experiments[0];assert.equal(saved.id,id);assert.equal(saved.snapshot.a.summary.count,304);assert.equal(saved.releaseHash,release.contentHash);
+const revised=await r(cohort,'pro','/api/research/cohorts','POST',{...c,saveId:id,saveName:'Scotland / Wales',a:{name:'Scotland',countries:['Scotland']},b:{name:'Wales',countries:['Wales']}});assert.equal(revised.status,200);assert.equal(revised.data.saved.id,id);assert.equal(revised.data.report.a.summary.count,57);
+const sp={releaseId:release.releaseId,hash:release.contentHash,config:{scope:'GB',party:'Labour',min:-5,max:5,step:1},saveName:'National range'};
+const range=await r(sweep,'plus','/api/research/swing-sweep','POST',sp);assert.equal(range.status,200,JSON.stringify(range));assert.equal(range.data.report.runs.length,11);
+const sweeps=(await r(list,'plus','/api/research/experiments?kind=sweep','GET')).data.experiments;assert.equal(sweeps[0].snapshot.runs.length,11);assert.equal(sweeps[0].snapshot.runs.find(x=>x.points===0).targetSeats,411);
+assert.equal((await r(list,'outsider','/api/research/experiments?kind=sweep','GET')).status,403);
+assert.equal((await r(list,'pro','/api/research/experiments?kind=sweep','GET')).data.experiments.length,0);
+assert.equal((await r(erase,'pro','/api/research/experiments','DELETE',{kind:'sweep',id:range.data.saved.id})).status,404);
+assert.equal((await r(erase,'plus','/api/research/experiments','DELETE',{kind:'sweep',id:range.data.saved.id})).status,200);
+assert.equal((await r(list,'plus','/api/research/experiments?kind=sweep','GET')).data.experiments.length,0);
+db.close();console.log('Actual 2024 cohort and swing experiments saved, reopened, revised and deleted; lower-tier and cross-account access denied.');

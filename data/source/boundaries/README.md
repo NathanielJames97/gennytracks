@@ -30,7 +30,7 @@ names as a geographic crosswalk.
 
 constituencies-2001.geojson.gz contains 659 features: 641 Great Britain polygons from the ONS 2001/2005 Westminster constituency dataset and 18 Northern Ireland polygons constructed from the 1995 statutory order applied to the open OSNI 1993 ward layer. The Northern Ireland construction assigns all 582 source wards once. Provenance and source limits are recorded in [docs/historical-source-inventory.md](../../../docs/historical-source-inventory.md).
 
-The NI geometry uses 1993 wards although the order references wards as at 1 June 1994; it is therefore a one-year source-vintage approximation at 1:50,000 detail. The ONS catalogue record's dataset-specific licence field is not set; the page-level default OGL term is recorded without presenting it as an unqualified dataset-specific licence.
+The NI geometry uses 1993 wards although the order references wards as at 1 June 1994; it is therefore a one-year source-vintage approximation at 1:50,000 detail. The ONS catalogue record's dataset-specific licence field is not set; the publisher's [ArcGIS item](https://www.arcgis.com/sharing/rest/content/items/96a1a87c2ed04eef928242c0817d8e0a?f=pjson) explicitly links to [ONS geography licences](https://www.ons.gov.uk/methodology/geography/licences), including OGL v3 and OS attribution requirements.
 
 The exact geometry identity is 2001. The Commons Library uses 1997–2001 PCA result codes, but its boundary-history paper records interim changes before 2001. This geometry must not be used as the exact 1997 map.
 

@@ -22,7 +22,7 @@ async function rateBucket(secret, purpose, address, discriminator) {
   return hex(digest);
 }
 
-export async function enforceAuthRateLimit(request, env, purpose, { limit, windowSeconds, discriminator = '' }) {
+export async function enforceAuthRateLimit(request, env, purpose, { limit, windowSeconds, discriminator = '', shared = false }) {
   if (!env?.DB || typeof env.AUTH_RATE_LIMIT_SECRET !== 'string' || env.AUTH_RATE_LIMIT_SECRET.length < 32) {
     return json({ error: 'identity_service_unavailable', message: 'Authentication protection is not configured.' }, 503);
   }
@@ -31,7 +31,7 @@ export async function enforceAuthRateLimit(request, env, purpose, { limit, windo
   const now = Math.floor(Date.now() / 1000);
   const windowStartedAt = Math.floor(now / windowSeconds) * windowSeconds;
   try {
-    const bucketKey = await rateBucket(env.AUTH_RATE_LIMIT_SECRET, purpose, address, discriminator);
+    const bucketKey = await rateBucket(env.AUTH_RATE_LIMIT_SECRET, purpose, shared?'shared':address, discriminator);
     await env.DB.prepare('DELETE FROM auth_rate_limits WHERE expires_at <= ?1').bind(now).run();
     const bucket = await env.DB.prepare(`
       INSERT INTO auth_rate_limits (bucket_key, window_started_at, attempts, expires_at)

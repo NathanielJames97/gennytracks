@@ -27,6 +27,7 @@ import { readExplorerFilters, searchSeats, seatSearchIndex, selectSeats, summari
 import '@fontsource-variable/public-sans';
 import './App.css';
 import './tools.css';
+import './components/ProductPage.css';
 
 const SeatList = lazy(() => import('./components/SeatList'));
 const ComparisonMaps = lazy(() => import('./components/ComparisonMaps'));
@@ -39,6 +40,7 @@ const ComparePanel = lazy(() => import('./components/ComparePanel'));
 const Correlate = lazy(() => import('./components/Correlate'));
 const AccessPortal = lazy(() => import('./components/AccessPortal'));
 const PricingPage = lazy(() => import('./components/PricingPage'));
+const ProductPage = lazy(() => import('./components/ProductPage'));
 const AdminPortal = lazy(() => import('./components/AdminPortal'));
 const PrivateScenarioLibrary = lazy(() => import('./components/PrivateScenarioLibrary'));
 const HistoryPanel = lazy(() => import('./components/HistoryPanel'));
@@ -102,7 +104,7 @@ function Workspace({ initialItem, initialView, start }) {
   const [resultMeasure, setResultMeasure] = useState(routeState.resultMeasure || 'turnout');
   const isExplorer = EXPLORER_VIEWS.includes(tab);
   const isSeat = ['seat', 'history'].includes(tab);
-  const accountTab = tab === 'access' || tab === 'admin' || tab === 'pricing' || tab === 'teams';
+  const accountTab = tab === 'access' || tab === 'admin' || tab === 'pricing' || tab === 'teams' || tab === 'product';
   const [compareId, setCompareId] = useState(routeState.compare || (requestedElectionId === '2024' ? '2019-notional-2024' : ''));
   const [compareMeasure, setCompareMeasure] = useState(routeState.compareMeasure === 'votes' ? 'votes' : 'seats');
   const [comparisonView, setComparisonView] = useState(() =>
@@ -901,6 +903,7 @@ function Workspace({ initialItem, initialView, start }) {
   function tool() {
     if (tab === 'teams') return <TeamsPage onOpen={openPrivateSave} onNavigate={navigate}/>;
     if (tab === 'pricing') return <PricingPage onNavigate={navigate} />;
+    if (tab === 'product') return <ProductPage />;
     if (tab === 'access') return <AccessPortal onNavigate={navigate} onSignedOut={() => start(null, 'access')} />;
     if (tab === 'admin') return <AdminPortal onNavigate={navigate} />;
     if (tab === 'compare') return comparison();

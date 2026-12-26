@@ -264,7 +264,7 @@ export default function AccessPortal({ onNavigate, onSignedOut }) {
               <button className="access-secondary" type="button" onClick={signIn} disabled={Boolean(busy)}>{busy === 'login' ? 'Waiting for passkey…' : 'Sign in with passkey'}</button>
               <button className="access-secondary" type="button" onClick={() => setShowRecovery((value) => !value)}>Recover an owner account</button>
             </div>
-            <PublicSignup enabled={Boolean(account.signupEnabled)} onCreated={async () => { await refreshAccount(); setMessage('Your account is ready.'); }} />
+            <PublicSignup enabled={Boolean(account.signupEnabled)} onCreated={async (result) => { await refreshAccount(); if(result?.recoveryCode){setRecoveryCode(result.recoveryCode);setMessage('Owner account is ready. Save the recovery code privately and offline.');}else setMessage('Your account is ready.'); }} />
             {showRecovery && <form className="passkey-form" onSubmit={recoverOwner}>
               <label><span>One-time owner recovery code</span><input autoComplete="off" value={recoveryInput} onChange={(event) => setRecoveryInput(event.target.value)} required /></label>
               <button className="access-secondary" type="submit" disabled={Boolean(busy)}>{busy === 'recover' ? 'Waiting for passkey…' : 'Recover owner account'}</button>

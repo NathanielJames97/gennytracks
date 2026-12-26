@@ -5,6 +5,7 @@ import { regionName } from '../lib/comparison';
 import { readJsonResponse } from '../lib/account-api';
 import { num, pct, pp } from '../lib/analysis';
 import './CohortPanel.css';
+import ExperimentShelf from './ExperimentShelf';
 
 const list = values => [...new Set(values.filter(Boolean))].sort();
 const codes = text => text.split(/[\s,;]+/).filter(Boolean);
@@ -125,6 +126,11 @@ export default function CohortPanel({ election, baseline, pairs, release }) {
       document.body.appendChild(link); link.click(); link.remove(); URL.revokeObjectURL(url);
     } catch (err) { setError(failure(err)); } finally { setBusy(''); }
   }
+  const save=async(title,id)=>{
+    const r=await readJsonResponse(await fetch('/api/research/cohorts',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({...payload,format:'summary',saveName:title,...(id?{saveId:id}:{})})}));setResult({key:requestKey,report:r.report});return r.saved;
+  };
+  const restoreDefinition=({ids,minTurnout,maxTurnout,maxMargin,...rest})=>({...rest,codeText:ids.join(', '),minTurnout:minTurnout==null?'':String(minTurnout*100),maxTurnout:maxTurnout==null?'':String(maxTurnout*100),maxMargin:maxMargin==null?'':String(maxMargin)});
+  const restore=item=>{setA(restoreDefinition(item.inputs.a));setB(restoreDefinition(item.inputs.b));setResult(null);};
   return <section className="cohort-panel" aria-label="Custom cohort comparison">
     <div className="between"><h2><Users size={19} /> Compare custom seat groups</h2>
       <button type="button" className="btn" disabled={!report || !!busy} onClick={exportRows}><Download />Export cohort CSV</button></div>
@@ -134,6 +140,7 @@ export default function CohortPanel({ election, baseline, pairs, release }) {
       <CohortEditor label="Group B" value={b} update={setB} facets={facets} availableIds={ids} />
     </div>
     <button type="button" className="btn primary" disabled={!validRelease || !!busy} onClick={run}>{busy === 'run' ? 'Calculating…' : 'Run comparison'}</button>
+    <ExperimentShelf kind="cohort" reportReady={!!report&&!busy} save={save} onLoad={restore} compatible={item=>item.inputs.electionId===election.id&&item.inputs.baselineId===baseline.id} releaseId={release?.releaseId} hash={release?.contentHash}/>
     {!report && result && <p className="hint">Group definitions changed. Run the comparison to update results and export.</p>}
     {error && <p role="alert" className="boundary-warning">{error} <a href="?view=access">Account and access</a></p>}
     {report && <>

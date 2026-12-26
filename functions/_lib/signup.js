@@ -1,17 +1,19 @@
 import { normalizeEmail } from './passwords.js';
-export function signupEnabled(request,env) {
-  if (env.SIGNUP_ENABLED !== 'true' || !env.SIGNUP_ORIGIN ||
-    (!env.ACCOUNT_MAILER?.fetch && (!env.SIGNUP_FROM || !env.SIGNUP_EMAIL_TOKEN || !env.SIGNUP_EMAIL_ACCOUNT_ID))) return false;
+export function signupMode(request,env) {
+  if(env.SIGNUP_ENABLED !== 'true'||!env.SIGNUP_ORIGIN)return null;
   try {
     const origin=new URL(env.SIGNUP_ORIGIN);
-    // This release supports only a separate preview; never send verification
-    // requests to arbitrary origins or to a production hostname.
-    return origin.protocol==='https:' && origin.hostname.endsWith('.gennytracks.pages.dev')
-      && origin.origin===new URL(request.url).origin;
-  } catch { return false; }
+    if(origin.protocol!=='https:'||origin.origin!==new URL(request.url).origin)return null;
+    if(origin.hostname.endsWith('.gennytracks.pages.dev')&&
+      (env.ACCOUNT_MAILER?.fetch||(env.SIGNUP_FROM&&env.SIGNUP_EMAIL_TOKEN&&env.SIGNUP_EMAIL_ACCOUNT_ID)))return 'sandbox';
+    if(origin.origin==='https://gennytracks.co.uk'&&env.SIGNUP_LIVE_ENABLED==='true'&&env.ACCOUNT_MAILER?.fetch)return 'live';
+  } catch { /* fail closed */ }
+  return null;
 }
+export function signupEnabled(request,env){return signupMode(request,env)!==null;}
 export function recipientAllowed(env,email) {
-  const allowed=String(env.SIGNUP_TEST_RECIPIENTS || '').split(',').map(normalizeEmail).filter(Boolean);
+  const live=env.SIGNUP_ORIGIN==='https://gennytracks.co.uk'&&env.SIGNUP_LIVE_ENABLED==='true';
+  const allowed=String(live?env.SIGNUP_LIVE_RECIPIENTS||'':env.SIGNUP_TEST_RECIPIENTS||'').split(',').map(normalizeEmail).filter(Boolean);
   return allowed.includes(email);
 }
 async function sendAuthEmail(env,email,token,kind) {

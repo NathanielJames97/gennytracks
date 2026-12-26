@@ -1,9 +1,11 @@
 import { json, requireSession, isSameOriginWrite, readJson } from '../../_lib/access.js';
+import { salesOpen } from '../../_lib/billing-access.js';
 import { getStripe, startCheckout } from '../../_lib/stripe-billing.js';
 export async function onRequestPost({request,env}) {
   if (!isSameOriginWrite(request)) return json({error:'same_origin_required'},403);
   const auth = await requireSession(request,env);
   if (auth.response) return auth.response;
+  if(!salesOpen(request,env,auth.session))return json({error:'checkout_not_available'},403);
   const parsed = await readJson(request,1024);
   if (parsed.error) return parsed.error;
   if (!['plus','pro'].includes(parsed.body.tier)) return json({error:'invalid_tier'},400);

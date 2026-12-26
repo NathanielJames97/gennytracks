@@ -4,6 +4,7 @@ import { regionName } from '../lib/comparison';
 import { readJsonResponse } from '../lib/account-api';
 import { pct,num } from '../lib/analysis';
 import './CohortPanel.css';
+import ExperimentShelf from './ExperimentShelf';
 export default function SwingSweep({seats,releaseId,hash}) {
   const [scope,setScope]=useState('GB'),[party,setParty]=useState('Labour'),[min,setMin]=useState('-5'),
     [max,setMax]=useState('5'),[step,setStep]=useState('1'),[result,setResult]=useState(null),[error,setError]=useState(''),
@@ -32,6 +33,11 @@ export default function SwingSweep({seats,releaseId,hash}) {
       err.status===400?err.body?.message||'Check the range and party.':'The experiment is not available on this deployment.');}
     finally{setBusy('');}
   }
+  const save=async(title,id)=>{
+    const data=await readJsonResponse(await fetch('/api/research/swing-sweep',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({...payload,format:'summary',saveName:title,...(id?{saveId:id}:{})})}));
+    setResult({key,report:data.report});return data.saved;
+  };
+  const restore=item=>{const c=item.inputs.config;setScope(c.scope);setParty(c.party);setMin(String(c.min));setMax(String(c.max));setStep(String(c.step));setResult(null);setActive(0);setPage(0);};
   const chosen=report?.runs[active];
   return <section className="cohort-panel" aria-label="Swing range experiment">
     <h2>Test an entire range of swings</h2>
@@ -49,6 +55,7 @@ export default function SwingSweep({seats,releaseId,hash}) {
     <div className="row"><button type="button" className="btn primary" disabled={!!busy||!releaseId||!hash||!selected} onClick={()=>run()}>{busy==='summary'?'Running…':'Run sweep'}</button>
       <button type="button" className="btn" disabled={!report||!!busy} onClick={()=>run('csv')}>Export all runs</button>
       <button type="button" className="btn" disabled={!report||!!busy} onClick={()=>run('detail')}>Export changed seats</button></div>
+    <ExperimentShelf kind="sweep" reportReady={!!report&&!busy} save={save} onLoad={restore} releaseId={releaseId} hash={hash}/>
     {error&&<p role="alert" className="boundary-warning">{error} <a href="?view=access">Account</a></p>}
     {!report&&result&&<p className="hint">Inputs changed. Run the sweep to refresh results.</p>}
     {report&&<><p className="hint">{report.runs.length} runs · {report.seatCount} seats · {report.baselineSeats} declared seats for {report.config.party}. {report.note}</p>

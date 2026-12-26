@@ -14,8 +14,9 @@ export async function onRequestPost({request,env}) {
   const accepted=()=>json({accepted:true},202);
   // Do not identify registered addresses or non-allowlisted preview recipients.
   if(!recipientAllowed(env,email)) return accepted();
-  const byEmail=await enforceAuthRateLimit(request,env,'self-signup-email',{limit:3,windowSeconds:3600,discriminator:email});
+  const byEmail=await enforceAuthRateLimit(request,env,'self-signup-email',{limit:3,windowSeconds:3600,discriminator:email,shared:true});
   if(byEmail) return byEmail;
+  const budget=await enforceAuthRateLimit(request,env,'self-signup-global',{limit:100,windowSeconds:3600,shared:true});if(budget)return budget;
   try {
     if(await env.DB.prepare('SELECT sub FROM accounts WHERE lower(email)=?1 LIMIT 1').bind(email).first()) return accepted();
     const now=Math.floor(Date.now()/1000), token=randomToken(32), tokenHash=await sha256Hex(token);

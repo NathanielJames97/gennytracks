@@ -3,14 +3,13 @@
  * Builds the web-ready data layer for gennytracks.
  *
  * Inputs (all committed in this repo, all previously unused by the app):
- *   data/List of MPs elected in the 2024 … - Wikipedia.html   MP table + photos
+ *   data/List of MPs elected in the 2024 … - Wikipedia.html   MP table (external links only)
  *   data/source/constituency.geojson                         650 seat boundaries
  *
  * Outputs (regenerate with `npm run build:data`):
  *   public/data/constituencies.json   one record per seat: geojson props + MP
  *   public/data/boundaries.geojson    reprojected + simplified geometry
  *   public/data/parties.json          colour/party/region lookups for the map
- *   public/photos/<slug>.jpg          341 MP portraits, safely renamed
  *
  * The two sources are joined on constituency name. They differ in exactly one
  * respect -- the geojson capitalises mid-name "The" -- which normaliseName()
@@ -22,7 +21,7 @@
  */
 
 import {
-  readFileSync, writeFileSync, mkdirSync, copyFileSync, rmSync, existsSync,
+  readFileSync, writeFileSync, mkdirSync, rmSync,
 } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -47,7 +46,6 @@ const WIKI_HTML = join(
   'data',
   'List of MPs elected in the 2024 United Kingdom general election - Wikipedia.html',
 );
-const WIKI_PHOTOS = `${WIKI_HTML.replace(/\.html$/, '')}_files`;
 const SOURCE_GEOJSON = join(ROOT, 'data', 'source', 'constituency.geojson');
 
 // Official results from House of Commons Library research brief CBP-10009.
@@ -126,16 +124,6 @@ const SWING_COLOURS = {
 const mb = (n) => `${(n / 1048576).toFixed(2)} MB`;
 // "how much smaller is `after` than `before`", as a positive percentage.
 const pct = (after, before) => `${((1 - after / before) * 100).toFixed(1)}% smaller`;
-
-function slugify(name) {
-  return name
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')   // strip accents: "Sinn Féin" -> "Sinn Fein"
-    .replace(/['’]/g, '')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '');
-}
 
 /**
  * The source dataset is called "uk-constituencies-2024-geo-plus-hex": besides the
@@ -322,8 +310,8 @@ function main() {
       party: mp.party,
       partyGroup,
       colour,
-      photo: null, // filled in during the photo pass
-      notes: mp.notes,
+      photo: null,
+      notes: null, // legacy prose omitted from new datasets
       // --- results, from HoC ---
       result: hoc?.result ?? null,
       resultType: hoc?.resultType ?? null,
@@ -418,8 +406,8 @@ function main() {
         minority: record.census?.minority ?? null,
         degree: record.census?.degree ?? null,
         noReligion: record.census?.noReligion ?? null,
-        photo: null, // filled in during the photo pass
-        notes: mp.notes,
+        photo: null,
+        notes: null, // legacy prose omitted from new datasets
       },
       geometry,
     });
@@ -438,34 +426,8 @@ function main() {
     console.warn(`  ! MP rows with no geojson seat: ${orphanMps.map((m) => m.constituency).join(', ')}`);
   }
 
-  // ----------------------------------------------------------------- photos
+  // No unverified portraits are distributed. Clean old build artifacts.
   rmSync(OUT_PHOTOS, { recursive: true, force: true });
-  mkdirSync(OUT_PHOTOS, { recursive: true });
-  const usedSlugs = new Map();
-  let copied = 0;
-  let missing = 0;
-
-  for (const f of features) {
-    const mp = byKey.get(normaliseName(f.properties.name));
-    if (!mp || !mp.photoFile) continue;
-    const src = join(WIKI_PHOTOS, mp.photoFile);
-    if (!existsSync(src)) { missing += 1; continue; }
-
-    let slug = slugify(f.properties.member || mp.photoFile.replace(/\.jpg$/i, ''));
-    // Two distinct MPs can share a name after slugification; disambiguate.
-    if (usedSlugs.has(slug)) {
-      const n = usedSlugs.get(slug) + 1;
-      usedSlugs.set(slug, n);
-      slug = `${slug}-${n}`;
-    } else {
-      usedSlugs.set(slug, 1);
-    }
-
-    copyFileSync(src, join(OUT_PHOTOS, `${slug}.jpg`));
-    f.properties.photo = `photos/${slug}.jpg`;
-    copied += 1;
-  }
-  console.log(`  photos        ${copied} copied, ${missing} source files missing`);
 
   // ------------------------------------------------------------------ write
   mkdirSync(OUT_DIR, { recursive: true });

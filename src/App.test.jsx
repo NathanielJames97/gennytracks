@@ -96,7 +96,7 @@ test('the national result, map layer, region and winning party carry through to 
   change('Winning party', 'Reform UK');
   expect(await heading('2 seats')).toBeInTheDocument();
   click('Table');
-  expect(await screen.findByText('Ashfield')).toBeInTheDocument();
+  expect(await screen.findByText('Ashfield', {}, wait)).toBeInTheDocument();
   expect(screen.getByText('Boston and Skegness')).toBeInTheDocument();
   expect(screen.queryByText('Clacton')).not.toBeInTheDocument();
   expect(readShareState()).toMatchObject({ view: 'list', mode: 'turnout', party: 'Reform UK', region: 'East Midlands' });
@@ -266,5 +266,24 @@ test('opens pricing from the main navigation and keeps all payments disabled on 
   expect(screen.getByText('£25')).toBeInTheDocument();
   expect(screen.getByText('£500')).toBeInTheDocument();
   expect(screen.getAllByRole('button',{name:'Coming soon'}).every(b=>b.disabled)).toBe(true);
+  expect(api.mock.calls.some(([url])=>String(url).includes('checkout'))).toBe(false);
+},20000);
+
+test('opens Product from the atlas without changing the default route', async () => {
+  api.mockImplementation(url => url === '/api/billing/status' ? Response.json({enabled:false,tier:'free'}) : null);
+  open();
+  expect(await screen.findByText('28,809,340', {}, wait)).toBeInTheDocument();
+  expect(screen.queryByRole('heading', {name:/Election research, not just election maps/})).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button',{name:'Product'}));
+  expect(await screen.findByRole('heading',{name:/Election research, not just election maps/},{timeout:10000})).toBeInTheDocument();
+  expect(readShareState().view).toBe('product');
+  expect(screen.getByRole('link',{name:'Open the full comparison'})).toHaveAttribute('href', expect.stringContaining('compare=2019-notional-2024'));
+}, 20000);
+
+test('direct Product URL is a safe public route with no purchase action', async () => {
+  api.mockImplementation(url => url === '/api/billing/status' ? Response.json({enabled:false,tier:'free'}) : null);
+  open('?view=product');
+  expect(await screen.findByRole('heading',{name:/Election research, not just election maps/},{timeout:10000})).toBeInTheDocument();
+  expect(screen.getByText('Subscriptions coming soon')).toBeInTheDocument();
   expect(api.mock.calls.some(([url])=>String(url).includes('checkout'))).toBe(false);
 },20000);

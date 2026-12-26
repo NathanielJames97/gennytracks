@@ -27,7 +27,7 @@ export default function PricingPage({onNavigate}) {
     <section className="access-card pricing-faq"><h2>Before you subscribe</h2>
       <details><summary>What stays free?</summary><p>Public election results, the election atlas, core comparisons, existing public teaching and source attribution remain accessible without payment.</p></details>
       <details><summary>Are the models predictions?</summary><p>No. Simulations specify their data release, inputs, geographic scope and assumptions. A counterfactual estimate is not a declared election result or forecast.</p></details>
-      <details><summary>Will I be able to cancel?</summary><p>Individual subscriptions will be managed through Stripe’s customer portal. Your paid access is intended to continue until the current paid period ends when you cancel. Billing is not available in live mode yet.</p></details>
+      <details><summary>Will I be able to cancel?</summary><p>Individual subscriptions will be managed through Stripe’s customer portal. Your paid access is intended to continue until the current paid period ends when you cancel. Initial paid access is by invitation. If billing is unavailable, no payment is taken.</p></details>
       <details><summary>Does the licence change public data rights?</summary><p>No. Source licence and attribution requirements continue to apply. Paid access purchases research functionality, not exclusive ownership of public data.</p><button className="link" onClick={()=>onNavigate('sources')}>View sources and licences <ArrowRight /></button></details>
     </section>
   </section>;

@@ -11,6 +11,8 @@ export async function onRequestPost({request,env}) {
   const email=normalizeEmail(parsed.body.email);if(!email)return json({error:'invalid_email'},400);
   const accepted=()=>json({accepted:true},202);
   if(!recipientAllowed(env,email))return accepted();
+  const byEmail=await enforceAuthRateLimit(request,env,'password-reset-email',{limit:3,windowSeconds:3600,discriminator:email,shared:true});if(byEmail)return byEmail;
+  const budget=await enforceAuthRateLimit(request,env,'password-reset-global',{limit:100,windowSeconds:3600,shared:true});if(budget)return budget;
   try{
     // The owner uses the existing owner-specific recovery path. A public
     // email reset cannot recover or promote the owner.

@@ -618,6 +618,7 @@ export default function ElectionLab({
       <ul className="lab-sources">{manifest.sources.map((source) => (
         <li key={source.id}><a href={source.url} target="_blank" rel="noreferrer">{source.name}</a><span>{source.attribution} · {source.license}</span></li>
       ))}</ul>
+      <p>Frozen v1 notes are attributed to <a href="https://en.wikipedia.org/w/index.php?title=List_of_MPs_elected_in_the_2024_United_Kingdom_general_election&oldid=1234328213" target="_blank" rel="noreferrer">Wikipedia contributors (13 July 2024)</a> under <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noreferrer">CC BY-SA 4.0</a>; see <a href={import.meta.env.BASE_URL+'data/lab-releases/v1/ATTRIBUTION.md'}>archive attribution</a>. Contains Parliamentary information licensed under the Open Parliament Licence v3.0.</p>
       <p>Keep the source links, licence attribution and release ID with your extracts. Identify changes and check each source’s terms before reuse.</p>
     </details>
   </div>;

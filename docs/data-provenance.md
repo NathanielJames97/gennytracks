@@ -64,7 +64,7 @@ but they are not the same comparison as asking how a particular seat changed.
 
 The 2001 results come from the House of Commons Library CBP-8647 workbook. The committed normalized input was exported from a local GitHub mirror that has not been byte-compared with the official workbook. Its source hash and validation totals are embedded in data/source/hoc/historical-2001-results.json. The 659 party-group rows cover England (529), Wales (40), Scotland (72) and Northern Ireland (18), with 44,403,238 electors and 26,367,383 valid votes. Candidate names, second-place totals, winning margins and invalid-ballot counts are unavailable. “Other” groups smaller parties.
 
-The mapped geometry has the exact identity “2001 election boundaries.” It combines 641 ONS Great Britain polygons with 18 Northern Ireland polygons constructed from the 1995 Order and open OSNI 1993 wards. The NI ward vintage is one year older than the Order's referenced 1 June 1994 ward areas and has 1:50,000 source detail. The ONS catalogue record's dataset-specific licence field is not set although its page has default OGL terms; that distinction is recorded with the source.
+The mapped geometry has the exact identity “2001 election boundaries.” It combines 641 ONS Great Britain polygons with 18 Northern Ireland polygons constructed from the 1995 Order and open OSNI 1993 wards. The NI ward vintage is one year older than the Order's referenced 1 June 1994 ward areas and has 1:50,000 source detail. The ONS catalogue dataset-specific licence field remains unset, but the publisher's [ArcGIS item metadata](https://www.arcgis.com/sharing/rest/content/items/96a1a87c2ed04eef928242c0817d8e0a?f=pjson) links explicitly to [ONS geography licences](https://www.ons.gov.uk/methodology/geography/licences), including OGL v3 and OS attribution requirements.
 
 The Commons Library calls 1997–2001 a PCA result-code period, but documents minor interim London and South East boundary changes before 2001. Those codes do not mean the 1997 and 2001 polygons are identical. The app includes 2001 geometry only; 1997 geometry and a 2001-to-2010 geographic overlap crosswalk remain open work. See the historical source inventory.
 
@@ -118,11 +118,11 @@ that a demographic feature caused a vote.
 
 ## Other material
 
-The 2024 MP portraits and brief notes are parsed from the committed Wikipedia
-MP list snapshot. They are not used for vote totals. Portraits are individual
-Wikimedia files and their licenses vary; each image retains source attribution
-where supplied. OpenStreetMap map tiles are fetched at runtime and credited to
-© OpenStreetMap contributors.
+Newly generated election data does not distribute Wikipedia prose or portraits.
+The frozen Election Lab v1 notes remain for exact replay and carry the
+[separate CC BY-SA 4.0 attribution](../public/data/lab-releases/v1/ATTRIBUTION.md).
+These notes are not used for vote totals. OpenStreetMap map tiles are fetched
+at runtime and credited to © OpenStreetMap contributors.
 
 ## Polling snapshot and scheduled ingestion
 
@@ -172,8 +172,7 @@ The schema and cross-file validator check:
 
 The validator verifies that source license and attribution fields are present
 and referenced. It does not make a legal determination about reuse rights.
-Generated data under `public/data/` and copied portraits under
-`public/photos/` are gitignored build outputs.
+Generated data under `public/data/` are gitignored build outputs, apart from pinned release manifests and archives. Unverified portraits are not copied into public output.
 
 ## Context beyond the UK
 

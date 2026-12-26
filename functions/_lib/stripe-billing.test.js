@@ -22,7 +22,7 @@ function fakeStripe() {
   const create=vi.fn(async(params)=>{checkout={id:'cs_test',customer:params.customer,mode:'subscription',
     client_reference_id:params.client_reference_id,status:'open',livemode:false,url:'https://checkout.stripe.com/test'};return checkout;});
   return { customers:{create:vi.fn(async()=>({id:'cus_test',livemode:false}))},checkout:{sessions:{create,retrieve:vi.fn(async()=>checkout)}},
-    subscriptions:{retrieve:vi.fn(async()=>subscription)},invoices:{retrieve:vi.fn(async()=>({parent:{subscription_details:{subscription:'sub_test'}},customer:'cus_test'}))},
+    subscriptions:{retrieve:vi.fn(async()=>subscription)},invoices:{retrieve:vi.fn(async()=>({livemode:false,parent:{subscription_details:{subscription:'sub_test'}},customer:'cus_test'}))},
     charges:{retrieve:vi.fn(async()=>({id:'ch_test',customer:'cus_test',livemode:false}))},
     setSub(value){subscription=value;},finish(){checkout={...checkout,status:'complete',subscription:'sub_test'};} };
 }

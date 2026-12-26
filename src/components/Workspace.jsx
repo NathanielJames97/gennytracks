@@ -16,7 +16,7 @@ const ANALYSIS = [
 ];
 const NAV = [
   ['overview', 'Explore', Compass], ['compare', 'Compare', ArrowLeftRight],
-  ['discovery', 'Teaching', GraduationCap], ['sources', 'Sources', Database],
+  ['discovery', 'Teaching', GraduationCap], ['sources', 'Sources', Database], ['product', 'Product', BookOpen],
 ];
 export const TITLES = Object.fromEntries([
   ...NAV, ...ANALYSIS, ['pricing', 'Plans'], ['access', 'Account'], ['saved', 'Saved research'], ['teams', 'Team research'], ['admin', 'Access management'],

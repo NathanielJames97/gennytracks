@@ -39,6 +39,8 @@ export default function Sources({ manifest, election, release, openElection }) {
     </section>
     <section><h2>Source register</h2>
       <p>Check the attribution and licence for each input before publishing or redistributing it. Account access does not change these terms.</p>
+      <p>Contains Parliamentary information licensed under the <a href="https://www.parliament.uk/site-information/copyright-parliament/open-parliament-licence/" target="_blank" rel="noreferrer">Open Parliament Licence v3.0</a>. ONS digital boundaries are subject to the <a href="https://www.ons.gov.uk/methodology/geography/licences" target="_blank" rel="noreferrer">ONS geography licences</a> and required copyright notices.</p>
+      <p>Frozen Election Lab v1 notes are adapted from <a href="https://en.wikipedia.org/w/index.php?title=List_of_MPs_elected_in_the_2024_United_Kingdom_general_election&oldid=1234328213" target="_blank" rel="noreferrer">Wikipedia contributors, 13 July 2024</a>, under <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noreferrer">CC BY-SA 4.0</a>. <a href={import.meta.env.BASE_URL+'data/lab-releases/v1/ATTRIBUTION.md'}>Archive attribution and changes</a>. New data no longer includes those notes or unverified portraits.</p>
       <label className="search-box"><Search size={18} /><input aria-label="Find a source" placeholder="Find a source or licence" value={query} onChange={(e) => setQuery(e.target.value)} /></label>
       {!visible.length && <p role="status">No sources match this search.</p>}
       <ul className="source-register">{visible.map((item) => <li key={item.id}>

@@ -21,7 +21,7 @@ export default function PublicSignup({onCreated,enabled}) {
     try{
       if(token){
         if(mode==='signup'){
-          await post('/api/auth/signup/complete',{token,displayName,password});setPassword('');setConfirm('');setToken('');await onCreated?.();
+          const result=await post('/api/auth/signup/complete',{token,displayName,password});setPassword('');setConfirm('');setToken('');await onCreated?.(result);
         }else{
           await post('/api/auth/reset/complete',{token,password});setPassword('');setConfirm('');setToken('');setMode('');
           setMessage('Password updated. Please sign in with your new password.');
