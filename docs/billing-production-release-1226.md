@@ -40,6 +40,7 @@ No production Cloudflare or database writes have been made by this branch.
   show canceled, two cooling-off requests and one stop-renewal request are
   provider-confirmed. Ten synthetic notice records were made obsolete
   intentionally; no messages went to fictitious accounts.
+- Local SQLite integration rehearsal (`node scripts/check-billing-notices.mjs`) passes the exact migrated schema with a stub Email binding, five notice kinds, stale-renewal suppression, recipient allowlist, failed-provider retry, no duplicate resend, mismatched terms-version rejection, closed live gate and foreign keys.
 - Remaining rehearsal: real confirmed contact receives contract, cooling-off,
   renewal and exit notices on a controlled sandbox schedule; verify failure
   retry and operator queue. Synthetic rows and mock checks are not proof of
@@ -64,7 +65,7 @@ and Subscriptions write; Charges/Refunds, Invoices, Products and Prices read.
 Store it as an encrypted production secret; never copy the test key. Live
 webhook should target `https://gennytracks.co.uk/api/billing/webhook`. Register
 all event types in `functions/_lib/stripe-billing.js`'s LIFECYCLE_EVENTS
-(14), including `invoice.upcoming`. Store its separate signing secret in
+(13), including `invoice.upcoming`. Store its separate signing secret in
 production, not preview. Verify Stripe API/version compatibility and
 invoice.upcoming lead time before opening sales. Code uses
 `2026-12-16.endive` and requires Stripe-hosted terms-of-service consent in live.
