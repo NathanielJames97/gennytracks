@@ -45,3 +45,6 @@ data/source/constituency.geojson binary
 
 # SVGs are left to * text=auto above: they are ordinary text and normalising them
 # to LF keeps diffs meaningful.
+
+# Research release manifests hash the exact attribution sidecar bytes.
+public/data/lab-releases/v1/ATTRIBUTION.md text eol=lf
