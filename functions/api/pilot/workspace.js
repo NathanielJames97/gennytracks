@@ -1,3 +1,5 @@
+import { orgPreview } from '../../_lib/organisations.js';
+import { memberships } from '../../_lib/organisation-entitlements.js';
 import { json, requirePilotAccess } from '../../_lib/access.js';
 
 export async function onRequestGet({ request, env }) {
@@ -7,5 +9,6 @@ export async function onRequestGet({ request, env }) {
     access: 'granted',
     workspace: 'pilot_lab',
     privateScenarioLibrary: true,
+    ...(orgPreview(request,env)?{organisations:await memberships(env.DB,auth.session.subject)}:{}),
   });
 }

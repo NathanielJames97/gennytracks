@@ -1,7 +1,7 @@
 import React, { useContext, useEffect, useState } from 'react';
 import { LockKeyhole, Search, Trash2 } from 'lucide-react';
 import { matchesWords } from '../lib/explorer';
-import { deleteResearch, libraryMessage, listResearch, readJsonResponse, saveResearch } from '../lib/account-api';
+import { deleteResearch, libraryMessage, listResearch, readJsonResponse, saveResearch, saveTeamResearch, teamMessage } from '../lib/account-api';
 
 import { ResearchSession } from '../lib/research-session';
 const kinds = { census: 'Census', correlate: 'Census comparison', lab: 'Election Lab', scenario: 'Scenario', overview: 'Map',
@@ -20,10 +20,10 @@ export function usePrivateLibrary(loadItems = false) {
       credentials: 'same-origin', cache: 'no-store',
     }).then(readJsonResponse).then((result) => {
       if (result.access !== 'granted' || !result.privateScenarioLibrary) throw new Error('unavailable');
-      return [];
+      return result;
     });
     request.then((rows) => {
-      if (active) setStatus({ phase: 'ready', rows });
+      if (active) setStatus({ phase: 'ready', rows: Array.isArray(rows)?rows:[], organisations: rows.organisations||[] });
     }).catch((error) => {
       if (active) setStatus({ phase: 'unavailable', rows: [], error });
     });
@@ -87,6 +87,10 @@ export default function PrivateScenarioLibrary({ currentState, onOpen }) {
   const [status, setStatus] = usePrivateLibrary(!currentState);
   const editing = currentState && !item?.local && item?.state?.view === currentState.view ? item : null;
   const [name, setName] = useState(editing?.name || '');
+  const [teamId,setTeamId]=useState(editing?.orgId||'');
+  const teams=(status.organisations||[]).filter(t=>t.active&&t.role!=='viewer');
+  const team=teams.find(t=>t.id===teamId);
+  const canSave=!teamId||!!team;
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const ready = currentState?.view === 'lab' ? currentState.lab : currentState?.scenario;
@@ -96,16 +100,16 @@ export default function PrivateScenarioLibrary({ currentState, onOpen }) {
   };
   async function save(event) {
     event.preventDefault();
-    if (!name.trim() || !ready || busy) return;
+    if (!name.trim() || !ready || busy || !canSave) return;
     const id = event.nativeEvent.submitter?.value === 'copy' ? null : editing?.id;
     setBusy(true);
     setMessage('');
     try {
-      const result = await saveResearch(name, currentState, id);
+      const result = teamId?await saveTeamResearch(teamId,name,currentState,id&&editing?.orgId===teamId?editing:null):await saveResearch(name,currentState,editing?.orgId?null:id);
       onSaved?.({ ...result, name: name.trim(), state: currentState });
-      setMessage(id ? 'Private work updated.' : 'Saved to your private workspace.');
+      setMessage(teamId?'Saved to '+team.name+'.':id ? 'Private work updated.' : 'Saved to your private workspace.');
     } catch (error) {
-      setMessage('Changes were not saved. ' + libraryMessage(error));
+      setMessage('Changes were not saved. ' + (teamId?teamMessage(error):libraryMessage(error)));
     } finally { setBusy(false); }
   }
   return <section className={'private-scenario-library' + (!currentState ? ' local-saves' : '')} aria-label="Private workspace">
@@ -115,7 +119,7 @@ export default function PrivateScenarioLibrary({ currentState, onOpen }) {
       {!currentState && status.phase === 'ready' && <small>{status.rows.length} of 50 items</small>}
     </div>
     <p className="private-library-note">{!currentState
-      ? 'Find searches, notes, briefings and models saved to your account. Private work requires an invitation and an active pilot grant.'
+      ? 'Find searches, notes, briefings and models saved to your account. Private work requires an active subscription, organisation licence or pilot grant.'
       : 'Keep a private copy of your model inputs and data version.'}</p>
     {!currentState && !privateMode && startPrivate && status.phase === 'ready' &&
       <div className="private-start">
@@ -126,13 +130,14 @@ export default function PrivateScenarioLibrary({ currentState, onOpen }) {
     {status.phase === 'ready' && (!currentState
       ? <PrivateList rows={status.rows} onOpen={onOpen} onRemove={onRemove} />
       : <form className="private-save-form" onSubmit={save}>
+        {(teams.length>0||editing?.orgId)&&<label>Save to<select value={teamId} disabled={!!editing?.orgId} onChange={e=>setTeamId(e.target.value)}><option value="">Personal workspace</option>{teams.map(t=><option value={t.id} key={t.id}>{t.name}</option>)}{editing?.orgId&&!team&&<option value={editing.orgId}>Read-only team project</option>}</select></label>}
         <label>{kind(currentState)} name
           <input value={name} onChange={(event) => setName(event.target.value)} maxLength={80} required />
         </label>
-        <button className="btn primary" type="submit" disabled={busy || !ready || !name.trim()}>
+        <button className="btn primary" type="submit" disabled={busy || !ready || !name.trim() || !canSave}>
           {busy ? 'Saving…' : editing ? 'Update private work' : 'Save privately'}
         </button>
-        {editing && <button className="btn" type="submit" value="copy" disabled={busy || !ready || !name.trim()}>Save a copy</button>}
+        {editing && <button className="btn" type="submit" value="copy" disabled={busy || !ready || !name.trim() || !canSave}>Save a copy</button>}
         {!ready && <p className="hint">Wait for the model to load.</p>}
         {message && <p role="status">{message}</p>}
       </form>)}

@@ -1,0 +1,68 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { newAccountDatabase, SQLiteD1 } from './test-support/sqlite-d1.mjs';
+import { sha256Hex } from '../functions/_lib/access.js';
+import { featureAccess } from '../functions/_lib/billing-access.js';
+import { onRequestPost as createOrg } from '../functions/api/admin/organisations.js';
+import { onRequestGet as memberships } from '../functions/api/organisations/index.js';
+import { onRequestPost as accept } from '../functions/api/organisations/accept.js';
+import { onRequestGet as roster,onRequestPost as invite,onRequestPatch as member } from '../functions/api/organisations/[org]/members.js';
+import { onRequestGet as list,onRequestPost as create } from '../functions/api/organisations/[org]/projects/index.js';
+import { onRequestGet as history,onRequestPut as update,onRequestPost as restore } from '../functions/api/organisations/[org]/projects/[id].js';
+const db=newAccountDatabase(),now=Math.floor(Date.now()/1000),origin='https://billing-test.gennytracks.pages.dev';
+const env={DB:new SQLiteD1(db),BILLING_MODE:'sandbox',BILLING_TEST_ORIGIN:origin,ORGANISATIONS_ENABLED:'true'};
+for(const who of ['owner','admin','editor','viewer','outsider']){
+  db.prepare('INSERT INTO accounts(sub,email,display_name,created_at,updated_at) VALUES(?,?,?,?,?)').run(who,who+'@example.test',who,now,now);
+  db.prepare('INSERT INTO sessions(token_hash,subject,created_at,expires_at,auth_method) VALUES(?,?,?,?,?)').run(await sha256Hex(who),who,now,now+3600,'password');
+}
+db.prepare('INSERT INTO site_owner(singleton_id,subject,established_at) VALUES(1,?,?)').run('owner',now);
+const call=async(handler,who,method='GET',body,params={},otherEnv=env)=>{
+ const request=new Request(origin+'/api/test',{method,headers:{Origin:origin,'Content-Type':'application/json',...(who?{Cookie:'gt_session='+who}:{})},...(body!==undefined?{body:JSON.stringify(body)}:{})});
+ const r=await handler({request,env:otherEnv,params});return {status:r.status,data:await r.json()};
+};
+const configuration={name:'Research department',licenceKind:'educational',billingEmail:'admin@example.test',seatLimit:3,pilotExpiresAt:now+86400};
+assert.equal((await call(createOrg,'outsider','POST',configuration)).status,403);
+const made=await call(createOrg,'owner','POST',configuration);assert.equal(made.status,201,JSON.stringify(made));
+const org=made.data.id,params={org};
+assert.equal((await call(createOrg,'owner','POST',configuration)).status,409);
+assert.equal((await call(memberships,'admin')).data.organisations[0].role,'admin');
+assert.equal((await call(memberships,'outsider')).data.organisations.length,0);
+assert.equal((await call(memberships,'admin','GET',undefined,{}, {...env,ORGANISATIONS_ENABLED:'false'})).status,503);
+for(const who of ['editor','viewer']){
+ const issued=await call(invite,'admin','POST',{email:who+'@example.test',role:who},params);assert.equal(issued.status,201,JSON.stringify(issued));
+ assert.equal((await call(accept,'outsider','POST',{token:issued.data.token})).status,400);
+ assert.equal((await call(accept,who,'POST',{token:issued.data.token})).status,200);
+ assert.equal((await call(accept,who,'POST',{token:issued.data.token})).status,400);
+}
+const fourth=await call(invite,'admin','POST',{email:'outsider@example.test',role:'editor'},params);
+assert.equal((await call(accept,'outsider','POST',{token:fourth.data.token})).status,409);
+assert.equal((await call(roster,'admin','GET',undefined,params)).data.members.length,3);
+assert.equal((await call(roster,'editor','GET',undefined,params)).status,403);
+const release=JSON.parse(readFileSync(new URL('../dist/data/research-release.json',import.meta.url)));
+const state={view:'compare',election:'2024',compare:'2019-notional-2024',compareView:'seats',compareSeats:[],dataRelease:release.releaseId,dataHash:release.contentHash,methodVersion:'same-boundary-comparison-v1',note:'Shared nationwide election comparison'};
+assert.equal((await call(create,'viewer','POST',{name:'Baseline',state},params)).status,403);
+const project=await call(create,'editor','POST',{name:'Baseline',state},params);assert.equal(project.status,201,JSON.stringify(project));
+const id=project.data.id,rev1=project.data.revisionId,projectParams={org,id};
+const saved=(await call(list,'admin','GET',undefined,params)).data.projects[0];assert.equal(saved.name,'Baseline');assert.deepEqual(saved.state,state);
+assert.equal((await call(list,'outsider','GET',undefined,params)).status,403);
+assert.equal((await call(list,'viewer','GET',undefined,params)).status,200);
+let changed=await call(update,'admin','PUT',{name:'Revised',version:1,state},projectParams);assert.equal(changed.status,200,JSON.stringify(changed));
+assert.equal((await call(update,'editor','PUT',{name:'Stale',version:1,state},projectParams)).status,409);
+assert.equal((await call(update,'viewer','PUT',{name:'Denied',version:2,state},projectParams)).status,403);
+assert.equal((await call(history,'editor','GET',undefined,projectParams)).data.revisions.length,2);
+const restored=await call(restore,'editor','POST',{version:2,revisionId:rev1},projectParams);assert.equal(restored.status,200,JSON.stringify(restored));assert.equal(restored.data.name,'Baseline');assert.equal(restored.data.version,3);
+assert.equal((await call(history,'editor','GET',undefined,projectParams)).data.revisions.length,3);
+assert.equal(await featureAccess(new Request(origin+'/api/research/cohorts'),env,'viewer','cohortAnalysis'),true);
+assert.equal((await call(member,'admin','PATCH',{subject:'admin',role:null},params)).status,409);
+assert.equal((await call(member,'admin','PATCH',{subject:'viewer',role:null},params)).status,200);
+assert.equal((await call(list,'viewer','GET',undefined,params)).status,403);
+assert.equal(await featureAccess(new Request(origin+'/api/research/cohorts'),env,'viewer','cohortAnalysis'),false);
+assert.equal((await call(accept,'outsider','POST',{token:fourth.data.token})).status,200);
+db.prepare('UPDATE organisations SET pilot_expires_at=?').run(now-1);
+assert.equal((await call(list,'editor','GET',undefined,params)).status,403);
+db.prepare('INSERT INTO billing_subscriptions VALUES(?,?,?,?,?,?,?)').run('sub_org','admin','institutional','active',now+3600,0,now);
+assert.equal((await call(list,'editor','GET',undefined,params)).status,200);
+console.log('Organisation API: owner provision, invite identity, seats, roles, shared revisions, stale write rejection, restore, member revocation and licence expiry passed.');
+db.prepare("INSERT INTO billing_risk_holds(subject,charge_id,reason,created_at) VALUES(?,?,?,?)").run('admin','ch_fixture','dispute',now);
+assert.equal((await call(list,'editor','GET',undefined,params)).status,403);
+db.close();

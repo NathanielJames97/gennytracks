@@ -69,3 +69,30 @@ verify institution product terms and team implementation, privacy/terms, account
 recovery and retention, legal/tax settings, source reuse permissions, live
 Stripe account and webhook, current production data and rollback. Explicit
 release authorization is required before changing production.
+
+## Organisation workspace development candidate
+The separate `dev/institutional-workspace` branch adds migration 0008 for
+organisations, named members, email-bound invitations, shared projects and
+immutable revisions. It is not deployed and does not enable institutional
+checkout. `ORGANISATIONS_ENABLED=true` is required in addition to the
+sandbox origin flag. An owner can provision a time-bounded pilot for an
+existing account, or a contracted paid licence for its unique billing account.
+Seat limits are configurable and include the contract administrator. The
+administrator cannot be removed/demoted; an invite grants access only to
+the signed-in matching email and available seat. Editors can save and restore
+versions; viewers cannot write. A stale update fails instead of replacing a
+collaborator's work. Restoring creates a new revision. Membership removal and
+expired or risk-held paid licences revoke server access.
+
+The Teams view is reachable from Saved research; users save to a selected
+organisation through the existing research or model save controls. The invite
+link is private and manually delivered. Verify the UI workflow with multiple
+signed-in accounts before enabling it in the preview. Exact annual contract
+seat scope, tax/legal wording, paid institutional invoicing/fulfilment,
+licence administration and account recovery still require completion; this
+candidate does not make an organisation purchase available.
+
+Local API rehearsal: `node scripts/check-organisations.mjs` (requires a
+built research release). It uses the actual published data-release IDs and
+an ephemeral database, with multiple test accounts, and checks seat capacity,
+email matching, version conflicts, history/restore and revocation.

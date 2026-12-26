@@ -19,7 +19,7 @@ const NAV = [
   ['discovery', 'Teaching', GraduationCap], ['sources', 'Sources', Database],
 ];
 export const TITLES = Object.fromEntries([
-  ...NAV, ...ANALYSIS, ['pricing', 'Plans'], ['access', 'Account'], ['saved', 'Saved research'], ['admin', 'Access management'],
+  ...NAV, ...ANALYSIS, ['pricing', 'Plans'], ['access', 'Account'], ['saved', 'Saved research'], ['teams', 'Team research'], ['admin', 'Access management'],
   ['list', 'Constituencies'], ['seat', 'Constituency'], ['history', 'Election history'],
 ].map(([id, label]) => [id, label]));
 

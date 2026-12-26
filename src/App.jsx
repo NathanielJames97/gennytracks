@@ -18,6 +18,7 @@ import { addResearchPlace } from './lib/research-workspace';
 import { ELECTION_LAB_SENSITIVITY_VERSION } from './lib/election-lab-sensitivity.mjs';
 import { Dialog, Header, Actions, TITLES, Toast } from './components/Workspace';
 import { PARTY_TOTALS_STATE, RESEARCH_METHODS } from './lib/research-methods.mjs';
+import TeamsPage from './components/TeamsPage';
 import { ResearchSession } from './lib/research-session';
 import { ArrowLeft, Download, LockKeyhole } from 'lucide-react';
 import AtlasMap, { mapModes } from './components/AtlasMap';
@@ -101,7 +102,7 @@ function Workspace({ initialItem, initialView, start }) {
   const [resultMeasure, setResultMeasure] = useState(routeState.resultMeasure || 'turnout');
   const isExplorer = EXPLORER_VIEWS.includes(tab);
   const isSeat = ['seat', 'history'].includes(tab);
-  const accountTab = tab === 'access' || tab === 'admin' || tab === 'pricing';
+  const accountTab = tab === 'access' || tab === 'admin' || tab === 'pricing' || tab === 'teams';
   const [compareId, setCompareId] = useState(routeState.compare || (requestedElectionId === '2024' ? '2019-notional-2024' : ''));
   const [compareMeasure, setCompareMeasure] = useState(routeState.compareMeasure === 'votes' ? 'votes' : 'seats');
   const [comparisonView, setComparisonView] = useState(() =>
@@ -898,6 +899,7 @@ function Workspace({ initialItem, initialView, start }) {
   }
 
   function tool() {
+    if (tab === 'teams') return <TeamsPage onOpen={openPrivateSave} onNavigate={navigate}/>;
     if (tab === 'pricing') return <PricingPage onNavigate={navigate} />;
     if (tab === 'access') return <AccessPortal onNavigate={navigate} onSignedOut={() => start(null, 'access')} />;
     if (tab === 'admin') return <AdminPortal onNavigate={navigate} />;

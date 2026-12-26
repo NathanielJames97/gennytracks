@@ -1,3 +1,4 @@
+import { organisationsEnabled, organisationEntitled } from './organisation-entitlements.js';
 import { PLAN_ORDER, planAllows } from '../../src/lib/billing-plans.mjs';
 
 // Only an explicitly configured, nonproduction preview may use the sandbox.
@@ -41,5 +42,6 @@ export async function paidPlan(db, subject, now = Math.floor(Date.now() / 1000))
 }
 export async function featureAccess(request, env, subject, feature) {
   if (!billingEnabled(request, env)) return false;
-  return planAllows((await paidPlan(env.DB, subject)).tier, feature);
+  if (planAllows((await paidPlan(env.DB, subject)).tier, feature)) return true;
+  return organisationsEnabled(env) && planAllows('institutional', feature) && await organisationEntitled(env.DB, subject);
 }

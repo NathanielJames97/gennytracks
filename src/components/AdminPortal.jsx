@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { readJsonResponse } from '../lib/account-api';
 import './AccessPortal.css';
+import { OwnerTeams } from './TeamsPage';
 import { PLANS } from '../lib/billing-plans.mjs';
 
 function localDateAfterDays(days) {
@@ -14,6 +15,7 @@ function formatDate(seconds) {
 }
 
 export default function AdminPortal({ onNavigate }) {
+  const [teamsEnabled,setTeamsEnabled]=useState(false);
   const [phase, setPhase] = useState('loading');
   const [error, setError] = useState('');
   const [accounts, setAccounts] = useState([]);
@@ -40,6 +42,7 @@ export default function AdminPortal({ onNavigate }) {
       .then(readJsonResponse)
       .then(async (account) => {
         if (!active) return;
+        setTeamsEnabled(!!account.organisationsEnabled);
         if (!account.authenticated) {
           setPhase('signed-out');
           return;
@@ -163,6 +166,7 @@ export default function AdminPortal({ onNavigate }) {
               <button className="access-secondary" type="button" onClick={() => navigator.clipboard?.writeText(inviteLink).then(() => setError('Invite link copied; deliver it privately.')).catch(() => setError('Select and copy the invite link above.'))}>Copy invite link</button>
             </div>}
           </section>
+          {teamsEnabled&&<OwnerTeams/>}
           <section className="access-card">
             <h3>Find accounts</h3>
             <form className="admin-search" onSubmit={submitSearch}>

@@ -3,7 +3,8 @@ import { ArrowRight, Bookmark, Laptop, LockKeyhole, Search, Trash2 } from 'lucid
 import { saveKind, validResearch } from '../lib/saved-research.mjs';
 import { matchesWords } from '../lib/explorer';
 import { ResearchSession } from '../lib/research-session';
-import { libraryMessage, saveResearch } from '../lib/account-api';
+import { libraryMessage, saveResearch, saveTeamResearch, teamMessage } from '../lib/account-api';
+import { useTeamsEnabled } from './TeamsPage';
 import { Dialog } from './Workspace';
 import PrivateScenarioLibrary, { LibraryAccess, usePrivateLibrary } from './PrivateScenarioLibrary';
 
@@ -52,12 +53,15 @@ function ResearchForm(props) {
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState('');
   const [status] = usePrivateLibrary();
-  const [destination, setDestination] = useState(privateMode ? 'account' : editing?.local ? 'device' : '');
+  const [destination, setDestination] = useState(editing?.orgId?'team:'+editing.orgId:privateMode ? 'account' : editing?.local ? 'device' : '');
+  const teamId=destination.startsWith('team:')?destination.slice(5):null;
+  const teams=(status.organisations||[]).filter(t=>t.active&&t.role!=='viewer');
+  const team=teams.find(t=>t.id===teamId);
   const hasPin = currentState.dataRelease && /^[a-f0-9]{64}$/.test(currentState.dataHash || '');
-  const account = destination === 'account' || (!destination && status.phase === 'ready' && hasPin);
-  const canUpdate = editing && Boolean(editing.local) !== account;
+  const account = !!teamId || destination === 'account' || (!destination && status.phase === 'ready' && hasPin);
+  const canUpdate = editing && (teamId?editing.orgId===teamId:!editing.orgId&&Boolean(editing.local)!==account);
   const valid = validResearch(currentState);
-  const disabled = busy || !name.trim() || !valid || (account && (status.phase !== 'ready' || !hasPin))
+  const disabled = (teamId&&!team) || busy || !name.trim() || !valid || (account && (status.phase !== 'ready' || !hasPin))
     || (!destination && status.phase === 'loading');
   const save = async (event) => {
     event.preventDefault();
@@ -68,7 +72,7 @@ function ResearchForm(props) {
     try {
       if (account) {
         const state = { ...currentState, note: note.trim() };
-        const result = await saveResearch(name, state, id);
+        const result = teamId?await saveTeamResearch(teamId,name,state,id?editing:null):await saveResearch(name,state,id);
         onSaved({ ...result, name: name.trim(), state });
       } else {
         const row = { id: id || crypto.randomUUID(), name: name.trim(), note: note.trim(),
@@ -76,25 +80,26 @@ function ResearchForm(props) {
         localStorage.setItem(KEY, JSON.stringify([row, ...read().filter((entry) => entry.id !== row.id)]));
         onSaved({ ...row, local: true });
       }
-      setSaved(account ? 'Saved privately' : 'Saved on this device');
+      setSaved(teamId?'Saved to '+team.name:account ? 'Saved privately' : 'Saved on this device');
     } catch (exception) {
-      setError(account ? libraryMessage(exception) : LOCAL_ERROR);
+      setError(teamId?teamMessage(exception):account ? libraryMessage(exception) : LOCAL_ERROR);
     } finally { setBusy(false); }
   };
   return <Dialog title={saved || 'Save research'} onClose={close} className="save-dialog">
-    {saved ? <><p>“{name}” is in Saved. {account ? 'Only your account can open this copy.' :
+    {saved ? <><p>“{name}” is in Saved. {teamId?'Members of '+(team?.name||'this team')+' can open this copy.':account ? 'Only your account can open this copy.' :
       'Anyone using this browser profile can see this copy.'}</p>
-      <footer><button className="btn" onClick={() => onNavigate('saved')}>View saved work</button>
+      <footer><button className="btn" onClick={() => onNavigate(teamId?'teams':'saved')}>View saved work</button>
         <button className="btn primary" onClick={close}>Done</button></footer></>
       : <form onSubmit={save}>
         {!privateMode && status.phase === 'ready' && hasPin && <div className="choice-row" aria-label="Save to" role="group">
           <button type="button" aria-pressed={account} onClick={() => setDestination('account')}><LockKeyhole /> Private workspace</button>
           <button type="button" aria-pressed={!account} onClick={() => setDestination('device')}><Laptop /> This device</button>
         </div>}
+        {(teams.length>0||editing?.orgId)&&<label>Save destination<select value={teamId?'team:'+teamId:account?'account':'device'} disabled={!!editing?.orgId} onChange={e=>setDestination(e.target.value)}><option value="account">Personal workspace</option>{!privateMode&&<option value="device">This device</option>}{teams.map(t=><option key={t.id} value={'team:'+t.id}>{t.name}</option>)}{editing?.orgId&&!team&&<option value={'team:'+editing.orgId}>Read-only team project</option>}</select></label>}
         <label>Name<input required maxLength="80" data-autofocus value={name} onChange={(e) => setName(e.target.value)} /></label>
         <label>Notes (optional)<textarea rows="4" maxLength="2000" value={note} onChange={(e) => setNote(e.target.value)} /></label>
         <p className="note">{includes} Notes stay out of shared links.</p>
-        <p className="hint">{account ? 'Only your account can open this copy.' :
+        <p className="hint">{teamId?'Members of '+(team?.name||'this team')+' can open this copy.':account ? 'Only your account can open this copy.' :
           'This copy is visible to anyone using your browser profile. Clearing site data will remove it.'}</p>
         {status.phase !== 'ready' && <LibraryAccess status={status} />}
         {!valid && <p role="status">{!hasPin ? 'Waiting for a verified data release.' :
@@ -110,6 +115,7 @@ function ResearchForm(props) {
 }
 
 function Library({ onOpen, onNavigate }) {
+  const teamsEnabled=useTeamsEnabled();
   const { onDeleted, privateMode } = useContext(ResearchSession);
   const [items, setItems] = useState(() => privateMode ? [] : read());
   const [query, setQuery] = useState('');
@@ -127,6 +133,7 @@ function Library({ onOpen, onNavigate }) {
   };
   const visible = items.filter((item) => matchesWords([item.name, item.description, item.note, ...Object.values(item.state.researchDraft || {})].join(' '), query));
   if (privateMode) return <div className="saves-body private-only">
+    {teamsEnabled&&<button className="btn primary" onClick={()=>onNavigate('teams')}>Team workspaces</button>}
     <PrivateScenarioLibrary onOpen={onOpen} />
   </div>;
   return <div className="saves-body">
@@ -149,6 +156,7 @@ function Library({ onOpen, onNavigate }) {
             </div> : <button className="icon-btn" aria-label={'Remove ' + item.name} onClick={() => setRemove(item.id)}><Trash2 /></button>}
           </li>)}</ul>}
     </section>
+    {teamsEnabled&&<button className="btn primary" onClick={()=>onNavigate('teams')}>Team workspaces</button>}
     <PrivateScenarioLibrary onOpen={onOpen} />
   </div>;
 }
