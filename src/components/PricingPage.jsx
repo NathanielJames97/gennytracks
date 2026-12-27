@@ -16,7 +16,7 @@ export default function PricingPage({onNavigate}) {
       <h1>Start with the evidence. Go further with the tools.</h1>
       <p>GennyTracks makes election results explorable by place, candidate and party. Build a research question, inspect the results and understand the sources. Paid plans add repeatable analysis and private research workflows without putting core public data behind a subscription.</p>
       <div className="row"><button className="btn primary" onClick={()=>onNavigate('overview')}>Explore the free atlas <ArrowRight /></button>
-        <button className="btn" onClick={()=>onNavigate('access')}>{account?.authenticated?'Your account':'Sign in or create an account'}</button></div>
+        <button className="btn" onClick={()=>onNavigate('access')}>{account?.authenticated?'Your account':account?.signupEnabled?'Sign in or create an account':'Sign in'}</button></div>
     </header>
     <BillingPanel authenticated={Boolean(account?.authenticated)} status={account?.billing} onRefresh={refresh} />
     <section className="pricing-use-cases">

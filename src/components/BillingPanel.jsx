@@ -18,7 +18,7 @@ export default function BillingPanel({authenticated,status,onRefresh}) {
   const current=status?.tier||'free';
   const enabled=Boolean(status?.enabled);
   const live=status?.mode==='live';
-  const checkoutAvailable=enabled&&(status?.checkoutAvailable!==false);
+  const checkoutAvailable=enabled&&status?.checkoutAvailable===true;
   const returned = new URLSearchParams(window.location.search).get('billing') === 'return';
   const manage=async(tier)=>{
     setBusy(tier);setMessage('');
@@ -51,13 +51,14 @@ export default function BillingPanel({authenticated,status,onRefresh}) {
         <p className="billing-price">{money(plan)}{plan.interval&&<small>/{plan.interval}</small>}</p>
         <p>{plan.description}</p>
         <ul>{descriptions[tier].map(item=><li key={item}>{item}</li>)}</ul>
-        {tier==='free'?<span className="billing-badge">No card needed</span>:tier==='institutional'?<span className="billing-badge">By arrangement</span>:
+        {tier==='free'?<span className="billing-badge">No card needed</span>:tier==='institutional'?<><span className="billing-badge">By arrangement</span><a href="mailto:support@gennytracks.co.uk?subject=GennyTracks%20organisation%20licence">Enquire about a licence</a></>:
           <button type="button" className="access-secondary" disabled={!enabled||!authenticated||Boolean(busy)||current===tier||current==='free'&&!checkoutAvailable} onClick={()=>manage(current==='free'?tier:'manage')}>
             {current===tier?'Current plan':!enabled?'Coming soon':!authenticated?'Sign in to upgrade':!checkoutAvailable&&current==='free'?'Invite only':busy===tier?'Opening checkout…':'Choose '+plan.name}
           </button>}
       </article>;})}
     </div>
     {authenticated&&enabled&&status?.operationsEnabled&&<BillingOperations status={status} onRefresh={onRefresh}/> }
+    <p className="access-feedback">Questions about accounts or plans? <a href="mailto:support@gennytracks.co.uk">Contact GennyTracks support</a>.</p>
     {message&&<p role="status" className="access-feedback">{message}</p>}
   </section>;
 }
