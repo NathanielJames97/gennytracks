@@ -9,6 +9,8 @@ export default {
     let origin;
     try{origin=new URL(env.MAIL_ORIGIN);}catch{return response(503);}
     if(origin.protocol!=='https:'|| (env.MAILER_MODE==='sandbox'?!origin.hostname.endsWith('.gennytracks.pages.dev'):origin.origin!=='https://gennytracks.co.uk'||env.MAIL_LIVE_ENABLED!=='true'))return response(503);
+    const support=normalise(env.MAIL_SUPPORT);
+    if(env.MAILER_MODE==='live'&&support!=='support@gennytracks.co.uk')return response(503);
     try{
       if(Number(request.headers.get('Content-Length')||0)>2048)return response(413);
       const raw=await request.text();if(raw.length>2048)return response(413);
@@ -17,10 +19,10 @@ export default {
       if(!allowlist.includes(to)||!['signup','reset'].includes(kind)||typeof token!=='string'||!/^[A-Za-z0-9_-]{43}$/.test(token))return response(400);
       const link=new URL('/?view=access',origin);link.hash=kind+'='+encodeURIComponent(token);
       const signup=kind==='signup';
-      await env.EMAIL.send({from:{email:env.MAIL_FROM,name:'GennyTracks'},to,
+      await env.EMAIL.send({from:{email:env.MAIL_FROM,name:'GennyTracks'},to,...(support?{replyTo:{email:support,name:'GennyTracks Support'}}:{}),
         subject:signup?'Verify your GennyTracks account':'Reset your GennyTracks password',
         text:(signup?'You requested a GennyTracks account.':'You requested a password reset.')+
-          ' Open this one-time link within 30 minutes to choose a password: '+link.href+'\n\nIf opening the link does not work, go to '+origin.origin+'/?view=access and choose the verification code option. Copy this one-time code:\n'+token+'\n\nIf you did not request this, ignore the message.'});
+          ' Open this one-time link within 30 minutes to choose a password: '+link.href+'\n\nIf opening the link does not work, go to '+origin.origin+'/?view=access and choose the verification code option. Copy this one-time code:\n'+token+'\n\nIf you did not request this, ignore the message.'+(support?'\n\nNeed help? '+support:'')});
       return response(204);
     }catch{return response(503);}
   }

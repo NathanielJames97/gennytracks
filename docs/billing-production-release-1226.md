@@ -154,3 +154,10 @@ separately approved recovery plan, not as the normal deployment rollback.
 
 See [full paid-launch runbook](paid-launch-runbook.md) and
 [data provenance](data-provenance.md). 
+
+## 27 December — confirmed account and support details (closed release)
+
+- Trader: Nathaniel James trading as Badger Solutions, sole trader; not VAT registered (operator confirmed). No service address has yet been approved; legal publication remains off. Do not infer an address from a personal profile or registration.
+- Customer contact: `support@gennytracks.co.uk`; keep the existing authenticated transactional From `verify@mail.gennytracks.co.uk` and set Reply-To to the monitored brand address for account verification, recovery and subscription notices. Do not alter the existing sender domain or publish the forwarding destination.
+- The production-closed Worker files carry the support contact and notice operator while retaining zero schedules and disabled delivery. The Pages manifest carries only confirmed public identity/contact values; all other legal documents and terms versions remain required and unpublished.
+- Before activation, verify Stripe's public support/receipt display uses the branded support contact (including any operator reply route), with approved seller details and no invented address. A test receipt and all five application notices must be checked using controlled recipients; no live funds. Do not mistake the user's forwarding confirmation for verification of app-generated notice delivery.

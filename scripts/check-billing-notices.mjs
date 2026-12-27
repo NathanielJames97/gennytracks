@@ -33,11 +33,14 @@ assert.equal(db.prepare('SELECT state FROM billing_notice_jobs WHERE id=?').get(
 assert.ok(delivered.some(x=>x.subject.includes('subscription agreement')&&x.text.includes('£9.00')&&x.text.includes('Test terms only')));
 assert.ok(delivered.some(x=>x.subject.includes('renewal reminder')&&x.text.includes('£9.00')));
 assert.equal(delivered.every(x=>x.to==='eligible@example.test'),true);
+assert.equal(delivered.every(x=>x.replyTo.email===env.NOTICE_SUPPORT),true);
+assert.equal(delivered.every(x=>x.text.includes('Support: '+env.NOTICE_SUPPORT)),true);
 const second=await dispatchNotices(env,now+61);assert.deepEqual(second,{sent:1,failed:1,obsolete:0});
 assert.equal(db.prepare('SELECT state FROM billing_notice_jobs WHERE id=?').get('retry').state,'sent');
 const third=await dispatchNotices(env,now+61);assert.deepEqual(third,{sent:0,failed:0,obsolete:0});
 db.exec("UPDATE billing_contracts SET terms_version='v0' WHERE subscription_id='s_d'");add('version','d','s_d','contract',contract);
 const mismatch=await dispatchNotices(env,now+61);assert.equal(mismatch.failed,1);assert.equal(db.prepare("SELECT last_error FROM billing_notice_jobs WHERE id='version'").get().last_error,'terms_version_unavailable');
 await assert.rejects(dispatchNotices({...env,NOTICE_MODE:'live',NOTICE_LIVE_ENABLED:'false'},now),/notice_configuration_unavailable/);
+await assert.rejects(dispatchNotices({...env,NOTICE_MODE:'live',NOTICE_LIVE_ENABLED:'true',NOTICE_ORIGIN:'https://gennytracks.co.uk'},now),/notice_configuration_unavailable/);
 assert.equal(db.prepare("PRAGMA foreign_key_check").all().length,0);
 console.log('PASS: actual ten-migration SQLite schema, five notice types, stale renewal, recipient gate, provider failure retry, no duplicate resend, terms mismatch, closed live gate, foreign-key integrity. No email sent; provider stub only.');

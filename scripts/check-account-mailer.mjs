@@ -1,0 +1,22 @@
+// Focused mailer rehearsal; no network or actual email.
+import assert from 'node:assert/strict';
+import mailer from '../services/account-mailer/index.mjs';
+const support='support@gennytracks.co.uk', to='pilot@example.test';
+let messages=[];
+const env={MAILER_MODE:'live',MAIL_LIVE_ENABLED:'false',MAIL_ORIGIN:'https://gennytracks.co.uk',MAIL_FROM:'verify@mail.gennytracks.co.uk',MAIL_SUPPORT:support,MAIL_LIVE_RECIPIENTS:to,EMAIL:{async send(message){messages.push(message)}}};
+const request=(kind='signup',email=to)=>new Request('https://gennytracks-account-mailer.invalid',{method:'POST',body:JSON.stringify({kind,email,token:'a'.repeat(43)})});
+assert.equal((await mailer.fetch(request(),env)).status,503);
+assert.equal(messages.length,0);
+const live={...env,MAIL_LIVE_ENABLED:'true'};
+assert.equal((await mailer.fetch(request(),{...live,MAIL_SUPPORT:''})).status,503);
+assert.equal((await mailer.fetch(request(),{...live,MAIL_SUPPORT:'wrong@example.test'})).status,503);
+assert.equal((await mailer.fetch(request('signup','other@example.test'),live)).status,400);
+assert.equal(messages.length,0);
+assert.equal((await mailer.fetch(request(),live)).status,204);
+assert.equal((await mailer.fetch(request('reset'),live)).status,204);
+assert.equal(messages.length,2);
+assert.ok(messages.every(m=>m.replyTo.email===support&&m.from.email===env.MAIL_FROM&&m.text.includes(support)&&m.to===to));
+assert.ok(messages.every(m=>m.text.includes('https://gennytracks.co.uk/?view=access')));
+assert.equal((await mailer.fetch(request(),{...env,MAILER_MODE:'sandbox',MAIL_SUPPORT:'',MAIL_ORIGIN:'https://sandbox.gennytracks.pages.dev',MAIL_TEST_RECIPIENTS:to})).status,204);
+assert.equal(messages[2].replyTo,undefined);
+console.log('PASS: closed production, recipient and support gates, branded signup and recovery reply-to, sandbox compatibility. No email sent.');

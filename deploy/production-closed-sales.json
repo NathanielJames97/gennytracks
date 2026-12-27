@@ -40,7 +40,9 @@
       "STRIPE_PLUS_PRICE_ID": "price_1Ur4JMBwgHPh2fjcKmaht6Nx",
       "STRIPE_PRO_PRICE_ID": "price_1Ur4JOBwgHPh2fjcw3HgiS6r",
       "STRIPE_INSTITUTIONAL_PRICE_ID": "price_1Ur4JQBwgHPh2fjckXYUikPf",
-      "STRIPE_PORTAL_CONFIGURATION_ID": "bpc_1Ur4JlBwgHPh2fjc2kBKBZsR"
+      "STRIPE_PORTAL_CONFIGURATION_ID": "bpc_1Ur4JlBwgHPh2fjc2kBKBZsR",
+      "LEGAL_TRADER_NAME": "Nathaniel James trading as Badger Solutions",
+      "LEGAL_SUPPORT_EMAIL": "support@gennytracks.co.uk"
     },
     "pendingServiceBinding": {
       "name": "ACCOUNT_MAILER",
@@ -92,7 +94,20 @@
       "NOTICE_TERMS_VERSION",
       "NOTICE_TERMS_TEXT"
     ],
-    "instructions": "Only approved public data goes in these fields. Do not use private home address or an invented entity. Do not paste keys or private data. Keep signup and paid checkout closed until reviewed, rendered and verified. Terms/notice texts must match exactly. Stripe terms URL must be configured and verified before enabling sales."
+    "instructions": "Only approved public data goes in these fields. Do not use private home address or an invented entity. Do not paste keys or private data. Keep signup and paid checkout closed until reviewed, rendered and verified. Terms/notice texts must match exactly. Stripe terms URL must be configured and verified before enabling sales.",
+    "confirmedPublicValues": {
+      "LEGAL_TRADER_NAME": "Nathaniel James trading as Badger Solutions",
+      "LEGAL_SUPPORT_EMAIL": "support@gennytracks.co.uk",
+      "vatRegistered": false
+    },
+    "pendingPublicValues": [
+      "LEGAL_SERVICE_ADDRESS",
+      "LEGAL_EFFECTIVE_DATE",
+      "BILLING_TERMS_VERSION",
+      "BILLING_TERMS_PUBLIC_TEXT",
+      "LEGAL_PRIVACY_VERSION",
+      "LEGAL_PRIVACY_PUBLIC_TEXT"
+    ]
   },
   "workers": {
     "mailer": "services/account-mailer/wrangler.production-closed.jsonc",
@@ -100,6 +115,9 @@
     "defaultDispatch": false,
     "publicRoutes": false,
     "cron": [],
-    "scope": "Sender binding only; mailer requires approved recipient allowlist at application layer. Before first named pilot, add approved destination list to both native send bindings and mailer vars. Retain transactional notice access for already-paid customers after sales close."
+    "scope": "Sender binding only; mailer requires approved recipient allowlist at application layer. Before first named pilot, add approved destination list to both native send bindings and mailer vars. Retain transactional notice access for already-paid customers after sales close.",
+    "replyTo": "support@gennytracks.co.uk",
+    "sender": "verify@mail.gennytracks.co.uk",
+    "mailDeliveryStatus": "Brand support address and forwarding confirmed by operator; actual app-generated delivery, replies and receipt display require controlled rehearsal. Stripe account public support email and receipt branding must be checked separately before live sales."
   }
 }

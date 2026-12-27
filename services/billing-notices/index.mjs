@@ -21,6 +21,7 @@ function settings(env){
   const live=env.NOTICE_MODE==='live'&&env.NOTICE_LIVE_ENABLED==='true';
   const sandbox=env.NOTICE_MODE==='sandbox';
   if(!live&&!sandbox||!env.DB||!env.EMAIL?.send||!env.NOTICE_FROM||!env.NOTICE_SUPPORT||!env.NOTICE_OPERATOR||!env.NOTICE_TERMS_TEXT||!env.NOTICE_TERMS_VERSION)return null;
+  if(live&&env.NOTICE_SUPPORT!=='support@gennytracks.co.uk')return null;
   const url=new URL(env.NOTICE_ORIGIN||'https://gennytracks.co.uk');
   if(live&&url.origin!=='https://gennytracks.co.uk'||sandbox&&!url.hostname.endsWith('.gennytracks.pages.dev')||url.protocol!=='https:')return null;
   return {live,accountUrl:live?accountLink:url.origin+'/?view=access',support:env.NOTICE_SUPPORT,operator:env.NOTICE_OPERATOR,termsText:env.NOTICE_TERMS_TEXT};
@@ -46,7 +47,7 @@ export async function dispatchNotices(env,at=epoch()){
       const allowed=String(env.NOTICE_ALLOWED_RECIPIENTS||'').split(',').map(x=>x.trim().toLowerCase()).filter(Boolean);
       if(!cfg.live&&!allowed.includes(to))throw Error('sandbox_recipient_not_allowed');
       const message=noticeMessage(row.kind,p,cfg);
-      await env.EMAIL.send({from:{email:env.NOTICE_FROM,name:'GennyTracks'},to,subject:message.subject,text:message.text});
+      await env.EMAIL.send({from:{email:env.NOTICE_FROM,name:'GennyTracks'},to,replyTo:{email:cfg.support,name:'GennyTracks Support'},subject:message.subject,text:message.text});
       await env.DB.prepare("UPDATE billing_notice_jobs SET state='sent',sent_at=?1,lease_until=NULL,last_error=NULL WHERE id=?2").bind(epoch(),row.id).run();sent++;
     }catch(e){
       // Retain the failure for owner review and use backoff rather than discarding.
