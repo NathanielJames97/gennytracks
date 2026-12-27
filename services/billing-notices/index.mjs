@@ -6,10 +6,10 @@ const fmt=(seconds)=>new Intl.DateTimeFormat('en-GB',{dateStyle:'long',timeZone:
 const gbp=pence=>new Intl.NumberFormat('en-GB',{style:'currency',currency:'GBP'}).format(pence/100);
 const plan=tier=>tier==='plus'?'GennyTracks Plus':'GennyTracks Research Pro';
 export function noticeMessage(kind,p,settings){
-  const {accountUrl,support,operator,termsText}=settings;
+  const {accountUrl,support,operator,termsText,serviceAddress}=settings;
   const contact='Account and cancellation: '+accountUrl+'\nSupport: '+support+'\nTrader: '+operator;
   switch(kind){
-    case 'contract': return {subject:'Your GennyTracks subscription agreement',text:`${plan(p.tier)} began on ${fmt(p.startedAt)}. Your first payment was ${gbp(p.amount)} and your current paid period ends on ${fmt(p.paidUntil)}. This is a monthly auto-renewing subscription. Cancel future payments via your account before the next renewal.\n\nAgreement version: ${p.termsVersion}\n${termsText}\n\n${contact}`};
+    case 'contract': return {subject:'Your GennyTracks subscription agreement',text:`${plan(p.tier)} began on ${fmt(p.startedAt)}. Your first payment was ${gbp(p.amount)} and your current paid period ends on ${fmt(p.paidUntil)}. This is a monthly auto-renewing subscription. Cancel future payments via your account before the next renewal.\n\nAgreement version: ${p.termsVersion}\n${termsText}\n\n${contact}${serviceAddress?'\nService address: '+serviceAddress:''}`};
     case 'cooling_off':return {subject:'Your GennyTracks cooling-off cancellation rights',text:`You can cancel during the 14-day initial cooling-off period ending ${fmt(p.coolingUntil)}. Use your online account's cancellation option or contact support to make an unambiguous request. We aim to refund the full first payment for requests in this period and end paid access. This does not restrict your statutory rights.\n\n${contact}`};
     case 'renewal':return {subject:'GennyTracks renewal reminder: '+fmt(p.due),text:`Your monthly subscription will renew on ${fmt(p.due)} unless you stop auto-renewal before that date. The next payment is ${gbp(p.amount)}. The previous recurring price was ${gbp(p.previousAmount)}${p.previousAmount!==p.amount?' (difference '+gbp(p.amount-p.previousAmount)+')':''}. Further payments are monthly under your chosen plan; check your account for current terms and planned changes. Stop renewal at no charge in your account.\n\n${contact}`};
     case 'end':return {subject:'GennyTracks end-of-subscription confirmation',text:`Your subscription has been set to end on ${fmt(p.end)}. No further renewal is due under this subscription. If you believe this is incorrect or are awaiting a refund, contact support.\n\n${contact}`};
@@ -21,10 +21,10 @@ function settings(env){
   const live=env.NOTICE_MODE==='live'&&env.NOTICE_LIVE_ENABLED==='true';
   const sandbox=env.NOTICE_MODE==='sandbox';
   if(!live&&!sandbox||!env.DB||!env.EMAIL?.send||!env.NOTICE_FROM||!env.NOTICE_SUPPORT||!env.NOTICE_OPERATOR||!env.NOTICE_TERMS_TEXT||!env.NOTICE_TERMS_VERSION)return null;
-  if(live&&env.NOTICE_SUPPORT!=='support@gennytracks.co.uk')return null;
+  if(live&&(env.NOTICE_SUPPORT!=='support@gennytracks.co.uk'||!env.NOTICE_SERVICE_ADDRESS?.trim()))return null;
   const url=new URL(env.NOTICE_ORIGIN||'https://gennytracks.co.uk');
   if(live&&url.origin!=='https://gennytracks.co.uk'||sandbox&&!url.hostname.endsWith('.gennytracks.pages.dev')||url.protocol!=='https:')return null;
-  return {live,accountUrl:live?accountLink:url.origin+'/?view=access',support:env.NOTICE_SUPPORT,operator:env.NOTICE_OPERATOR,termsText:env.NOTICE_TERMS_TEXT};
+  return {live,accountUrl:live?accountLink:url.origin+'/?view=access',support:env.NOTICE_SUPPORT,operator:env.NOTICE_OPERATOR,termsText:env.NOTICE_TERMS_TEXT,serviceAddress:env.NOTICE_SERVICE_ADDRESS?.trim()||''};
 }
 export async function dispatchNotices(env,at=epoch()){
   const cfg=settings(env);if(!cfg)throw Error('notice_configuration_unavailable');

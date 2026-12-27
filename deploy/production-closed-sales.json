@@ -92,9 +92,10 @@
       "NOTICE_OPERATOR",
       "NOTICE_SUPPORT",
       "NOTICE_TERMS_VERSION",
-      "NOTICE_TERMS_TEXT"
+      "NOTICE_TERMS_TEXT",
+      "NOTICE_SERVICE_ADDRESS"
     ],
-    "instructions": "Only approved public data goes in these fields. Do not use private home address or an invented entity. Do not paste keys or private data. Keep signup and paid checkout closed until reviewed, rendered and verified. Terms/notice texts must match exactly. Stripe terms URL must be configured and verified before enabling sales.",
+    "instructions": "Only approved public data goes in these fields. Do not use private home address or an invented entity. Do not paste keys or private data. Keep signup and paid checkout closed until reviewed, rendered and verified. Terms/notice texts must match exactly. Stripe terms URL must be configured and verified before enabling sales. Set NOTICE_SERVICE_ADDRESS to the same approved public service address as LEGAL_SERVICE_ADDRESS only after explicit publication approval; include in durable contract and required Stripe receipt. Legal pages include noindex (not a privacy barrier).",
     "confirmedPublicValues": {
       "LEGAL_TRADER_NAME": "Nathaniel James trading as Badger Solutions",
       "LEGAL_SUPPORT_EMAIL": "support@gennytracks.co.uk",

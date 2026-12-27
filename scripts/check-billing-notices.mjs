@@ -25,12 +25,12 @@ add('end','c','s_c','end',{tier:'plus',end:now});add('cancel','c','s_c','cancell
 add('stale','c','s_c','renewal',{tier:'plus',amount:900,previousAmount:900,due});
 add('wrong','b','s_b','contract',contract);add('retry','d','s_d','contract',contract);
 let attempted=0,delivered=[],fail=true;
-const env={NOTICE_MODE:'sandbox',NOTICE_ORIGIN:'https://test.gennytracks.pages.dev',DB:d1,EMAIL:{async send(message){attempted++; if(message.to==='wrong@example.test')throw Error('wrong recipient called');if(message.to==='retry@example.test'&&fail){fail=false;throw Error('provider unavailable');}delivered.push(message)}},NOTICE_FROM:'verify@mail.gennytracks.co.uk',NOTICE_SUPPORT:'support@example.test',NOTICE_OPERATOR:'Test Trader',NOTICE_TERMS_TEXT:'Test terms only',NOTICE_TERMS_VERSION:'v1',NOTICE_ALLOWED_RECIPIENTS:'eligible@example.test,retry@example.test'};
+const env={NOTICE_MODE:'sandbox',NOTICE_ORIGIN:'https://test.gennytracks.pages.dev',DB:d1,EMAIL:{async send(message){attempted++; if(message.to==='wrong@example.test')throw Error('wrong recipient called');if(message.to==='retry@example.test'&&fail){fail=false;throw Error('provider unavailable');}delivered.push(message)}},NOTICE_FROM:'verify@mail.gennytracks.co.uk',NOTICE_SUPPORT:'support@example.test',NOTICE_OPERATOR:'Test Trader',NOTICE_SERVICE_ADDRESS:'Test Service Address',NOTICE_TERMS_TEXT:'Test terms only',NOTICE_TERMS_VERSION:'v1',NOTICE_ALLOWED_RECIPIENTS:'eligible@example.test,retry@example.test'};
 const res=await dispatchNotices(env,now);assert.deepEqual(res,{sent:5,failed:2,obsolete:1});assert.equal(attempted,6);assert.equal(delivered.length,5);
 assert.equal(db.prepare('SELECT last_error FROM billing_notice_jobs WHERE id=?').get('wrong').last_error,'sandbox_recipient_not_allowed');
 assert.equal(db.prepare('SELECT last_error FROM billing_notice_jobs WHERE id=?').get('retry').last_error,'delivery_failed');
 assert.equal(db.prepare('SELECT state FROM billing_notice_jobs WHERE id=?').get('stale').state,'obsolete');
-assert.ok(delivered.some(x=>x.subject.includes('subscription agreement')&&x.text.includes('£9.00')&&x.text.includes('Test terms only')));
+assert.ok(delivered.some(x=>x.subject.includes('subscription agreement')&&x.text.includes('£9.00')&&x.text.includes('Test terms only')&&x.text.includes('Service address: Test Service Address')));
 assert.ok(delivered.some(x=>x.subject.includes('renewal reminder')&&x.text.includes('£9.00')));
 assert.equal(delivered.every(x=>x.to==='eligible@example.test'),true);
 assert.equal(delivered.every(x=>x.replyTo.email===env.NOTICE_SUPPORT),true);
@@ -42,5 +42,6 @@ db.exec("UPDATE billing_contracts SET terms_version='v0' WHERE subscription_id='
 const mismatch=await dispatchNotices(env,now+61);assert.equal(mismatch.failed,1);assert.equal(db.prepare("SELECT last_error FROM billing_notice_jobs WHERE id='version'").get().last_error,'terms_version_unavailable');
 await assert.rejects(dispatchNotices({...env,NOTICE_MODE:'live',NOTICE_LIVE_ENABLED:'false'},now),/notice_configuration_unavailable/);
 await assert.rejects(dispatchNotices({...env,NOTICE_MODE:'live',NOTICE_LIVE_ENABLED:'true',NOTICE_ORIGIN:'https://gennytracks.co.uk'},now),/notice_configuration_unavailable/);
+await assert.rejects(dispatchNotices({...env,NOTICE_MODE:'live',NOTICE_LIVE_ENABLED:'true',NOTICE_ORIGIN:'https://gennytracks.co.uk',NOTICE_SUPPORT:'support@gennytracks.co.uk',NOTICE_SERVICE_ADDRESS:''},now),/notice_configuration_unavailable/);
 assert.equal(db.prepare("PRAGMA foreign_key_check").all().length,0);
 console.log('PASS: actual ten-migration SQLite schema, five notice types, stale renewal, recipient gate, provider failure retry, no duplicate resend, terms mismatch, closed live gate, foreign-key integrity. No email sent; provider stub only.');

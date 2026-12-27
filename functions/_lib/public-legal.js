@@ -22,13 +22,13 @@ export function publicLegalReady(env) { return !!legalConfiguration(env); }
 const escape = value => String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const headers = {
   'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store',
-  'X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer',
+  'X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Robots-Tag':'noindex',
   'Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 };
 function page(title,description,body,status=200,head=false) {
   const html='<!doctype html><html lang="en-GB"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'+
     '<title>'+escape(title)+' · GennyTracks</title><meta name="description" content="'+escape(description)+'">'+
-    (status!==200?'<meta name="robots" content="noindex">':'')+
+    '<meta name="robots" content="noindex">'+
     '<style>html{background:#f6f7f9;color:#15243c;font:16px/1.7 system-ui,sans-serif}body{max-width:760px;margin:0 auto;padding:24px 20px 64px}nav{display:flex;gap:16px;flex-wrap:wrap;padding:8px 0 24px;border-bottom:1px solid #d5dce5}a{color:#174b85;text-underline-offset:3px}h1{font-size:clamp(2rem,5vw,3rem);line-height:1.18;letter-spacing:-.035em;margin:30px 0 12px}h2{font-size:1.2rem}p{margin:12px 0}.document{white-space:pre-wrap;overflow-wrap:anywhere}.details{border-top:1px solid #d5dce5;padding-top:16px;margin-top:24px}.muted{color:#4e6073}a:focus-visible{outline:3px solid #174b85;outline-offset:3px}</style></head><body>'+
     '<nav aria-label="GennyTracks legal"><a href="/">GennyTracks</a><a href="/?view=pricing">Plans</a><a href="/legal/terms">Terms</a><a href="/legal/privacy">Privacy</a></nav>'+
     '<main><h1>'+escape(title)+'</h1>'+body+'</main></body></html>';
