@@ -8,7 +8,21 @@ const stripeId=x=>typeof x==='string'?x:x?.id;
 const notice=(db,id,subject,subId,kind,payload,due=now())=>db.prepare(`INSERT OR IGNORE INTO billing_notice_jobs(id,subject,subscription_id,kind,payload_json,due_at,created_at)
  VALUES(?1,?2,?3,?4,?5,?6,?7)`).bind(id,subject,subId,kind,JSON.stringify(payload),due,now());
 
-export async function queueSubscriptionNotices(db,env,subject,subscription,state){
+function calendarMonths(seconds,months){
+  const d=new Date(seconds*1000),day=d.getUTCDate();d.setUTCDate(1);d.setUTCMonth(d.getUTCMonth()+months);
+  d.setUTCDate(Math.min(day,new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth()+1,0)).getUTCDate()));return Math.floor(d.getTime()/1000);
+}
+async function monthlyReminderDue(db,id,due,startedAt){
+  const rows=await db.prepare("SELECT payload_json FROM billing_notice_jobs WHERE subscription_id=?1 AND kind='renewal' AND state='sent' ORDER BY created_at DESC").bind(id).all();
+  // Previous six-month due date, not an unrelated price-change notification.
+  const prior=(rows.results||[]).map(r=>JSON.parse(r.payload_json)).find(p=>p.scheduledCycle===true&&p.due<due);
+  const anchor=Number(prior?.due||startedAt);
+  if(!Number.isInteger(anchor)||anchor<=0)throw Error('renewal_anchor_missing');
+  const end=calendarMonths(anchor,6);
+  return due>=end||calendarMonths(due,1)>end;
+}
+
+export async function queueSubscriptionNotices(db,env,subject,subscription,state,contract=null){
   if(env.BILLING_OPERATIONS_ENABLED!=='true'||!['plus','pro'].includes(state.tier))return;
   const id=subscription.id,created=Number(subscription.start_date||subscription.created);
   const invoice=subscription.latest_invoice;
@@ -18,15 +32,23 @@ export async function queueSubscriptionNotices(db,env,subject,subscription,state
     // Never use a callback redirect or unpaid session to create the contract.
     if(expectedLiveMode(env)&&(!Number.isInteger(created)||created<=0||!Number.isInteger(amount)||amount<0))throw Error('contract_details_missing');
     if(Number.isInteger(created)&&created>0&&Number.isInteger(amount)&&amount>=0){
-      const version=String(env.BILLING_TERMS_VERSION||'sandbox-rehearsal');
+      const version=String(contract?.termsVersion||env.BILLING_TERMS_VERSION||'sandbox-rehearsal');
       if(expectedLiveMode(env)&&!env.BILLING_TERMS_VERSION)throw Error('terms_version_missing');
       const prior=await db.prepare('SELECT * FROM billing_contracts WHERE subscription_id=?1').bind(id).first();
       if(!prior){
-        const payload={tier:state.tier,amount,startedAt:created,paidUntil:state.paidUntil,termsVersion:version,coolingUntil:created+14*86400};
+        if(expectedLiveMode(env)&&(!contract||contract.termsVersion!==version))throw Error('billing_contract_review_required');
+        const payload={tier:state.tier,amount,startedAt:created,paidUntil:state.paidUntil,termsVersion:version,coolingUntil:created+14*86400,...(contract?{contract}: {})};
         await db.batch([db.prepare(`INSERT OR IGNORE INTO billing_contracts(subscription_id,subject,initial_tier,started_at,terms_version,first_amount)
           VALUES(?1,?2,?3,?4,?5,?6)`).bind(id,subject,state.tier,created,version,amount),
           notice(db,id+':contract',subject,id,'contract',payload),
           notice(db,id+':cooling',subject,id,'cooling_off',payload)]);
+      }
+      if(expectedLiveMode(env)&&env.BILLING_SIX_MONTH_REMINDERS==='true'&&!subscription.cancel_at_period_end&&amount===PLANS[state.tier].amount&&await monthlyReminderDue(db,id,state.paidUntil,created)){
+        const due=state.paidUntil;
+        if(due>now()+7*86400){
+          const payload={tier:state.tier,amount,previousAmount:amount,due,interval:'month',minimumFuture:amount,scheduledCycle:true};
+          await notice(db,id+':renewal:'+due,subject,id,'renewal',payload,due-10*86400).run();
+        }else throw Error('renewal_notice_window_missed');
       }
     }
   }
@@ -42,7 +64,7 @@ export async function queueSubscriptionNotices(db,env,subject,subscription,state
 // Stripe emits invoice.upcoming a configurable number of days before a
 // renewal. It has no retrievable invoice ID. Use only the signed event and
 // known mapped customer, and use the actual upcoming amount, not an estimate.
-export async function queueUpcomingNotice(db,env,invoice){
+export async function queueUpcomingNotice(db,env,invoice,stripe=null){
   if(env.BILLING_OPERATIONS_ENABLED!=='true')return;
   if(invoice.livemode!==expectedLiveMode(env)||invoice.currency!=='gbp')throw Error('billing_mismatch');
   const id=stripeId(invoice.parent?.subscription_details?.subscription);
@@ -52,12 +74,44 @@ export async function queueUpcomingNotice(db,env,invoice){
   if(!row||!['plus','pro'].includes(row.tier)||row.status!=='active'||row.cancel_at_period_end)return;
   const amount=Number(invoice.amount_due);const due=Number(row.paid_until);
   if(!Number.isInteger(amount)||amount<0||!Number.isInteger(due)||due<=now())throw Error('invalid_renewal_notice');
-  const old=await db.prepare('SELECT first_amount FROM billing_contracts WHERE subscription_id=?1').bind(id).first();
+  const old=await db.prepare('SELECT first_amount,started_at FROM billing_contracts WHERE subscription_id=?1').bind(id).first();
   // The current tier is the last recurring amount. The upcoming invoice
   // includes any scheduled change or proration; flag any difference.
-  const previous=PLANS[row.tier].amount;
+  let previous=PLANS[row.tier].amount;
+  // The previous actual renewal may differ from the catalogue amount, for
+  // example after a plan change. Use a paid cycle/initial invoice, never a
+  // guess or a standalone proration invoice, for a live reminder.
+  if(expectedLiveMode(env)){
+    if(!stripe?.invoices?.list)throw Error('renewal_history_unavailable');
+    let cursor; let found=null;
+    for(let page=0;page<5&&!found;page++){
+      const batch=await stripe.invoices.list({subscription:id,customer:stripeId(invoice.customer),status:'paid',limit:100,...(cursor?{starting_after:cursor}:{})});
+      found=(batch.data||[]).find(x=>x.livemode===true&&x.status==='paid'&&x.currency==='gbp'&&stripeId(x.customer)===stripeId(invoice.customer)&&stripeId(x.parent?.subscription_details?.subscription)===id&&['subscription_cycle','subscription_create'].includes(x.billing_reason)&&Number.isInteger(x.amount_paid)&&x.amount_paid>=0);
+      if(!batch.has_more||(batch.data||[]).length===0)break;
+      cursor=batch.data[batch.data.length-1].id;
+    }
+    if(!found)throw Error('renewal_history_unavailable');
+    previous=found.amount_paid;
+  }
   const payload={tier:row.tier,amount,previousAmount:previous,due,interval:'month',minimumFuture:PLANS[row.tier].amount};
   if(!old)throw Error('contract_notice_missing');
+  if(expectedLiveMode(env)&&env.BILLING_SIX_MONTH_REMINDERS==='true'){
+    const cycle=await monthlyReminderDue(db,id,due,old.started_at);
+    if(!cycle&&amount===previous)return;
+    payload.scheduledCycle=cycle;
+    // Queue same deterministic job if event arrives early; a price change
+    // updates a not-yet-delivered scheduled reminder with real upcoming amount.
+    const prior=await db.prepare("SELECT state,payload_json FROM billing_notice_jobs WHERE id=?1").bind(id+':renewal:'+due).first();
+    if(prior&&['pending','failed'].includes(prior.state)){
+      await db.prepare("UPDATE billing_notice_jobs SET payload_json=?1 WHERE id=?2 AND state IN ('pending','failed')").bind(JSON.stringify(payload),id+':renewal:'+due).run();return;
+    }
+    if(prior?.state==='sent'&&JSON.parse(prior.payload_json).amount!==amount){
+      await notice(db,id+':renewal:'+due+':price:'+amount,row.subject,id,'renewal',payload).run();return;
+    }
+    if(prior)return;
+    const sendAt=Math.max(now(),due-10*86400);
+    await notice(db,id+':renewal:'+due,row.subject,id,'renewal',payload,sendAt).run();return;
+  }
   const job=notice(db,id+':renewal:'+due,row.subject,id,'renewal',payload);
   await job.run();
 }

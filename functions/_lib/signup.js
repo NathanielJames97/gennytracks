@@ -1,4 +1,5 @@
 import { normalizeEmail } from './passwords.js';
+import { publicLegalReady } from './public-legal.js';
 export function signupMode(request,env) {
   if(env.SIGNUP_ENABLED !== 'true'||!env.SIGNUP_ORIGIN)return null;
   try {
@@ -6,13 +7,14 @@ export function signupMode(request,env) {
     if(origin.protocol!=='https:'||origin.origin!==new URL(request.url).origin)return null;
     if(origin.hostname.endsWith('.gennytracks.pages.dev')&&
       (env.ACCOUNT_MAILER?.fetch||(env.SIGNUP_FROM&&env.SIGNUP_EMAIL_TOKEN&&env.SIGNUP_EMAIL_ACCOUNT_ID)))return 'sandbox';
-    if(origin.origin==='https://gennytracks.co.uk'&&env.SIGNUP_LIVE_ENABLED==='true'&&env.ACCOUNT_MAILER?.fetch)return 'live';
+    if(origin.origin==='https://gennytracks.co.uk'&&env.SIGNUP_LIVE_ENABLED==='true'&&env.ACCOUNT_MAILER?.fetch&&publicLegalReady(env))return 'live';
   } catch { /* fail closed */ }
   return null;
 }
 export function signupEnabled(request,env){return signupMode(request,env)!==null;}
 export function recipientAllowed(env,email) {
   const live=env.SIGNUP_ORIGIN==='https://gennytracks.co.uk'&&env.SIGNUP_LIVE_ENABLED==='true';
+  if(live&&env.SIGNUP_LIVE_PUBLIC==='true')return !!normalizeEmail(email)&&normalizeEmail(email)===email;
   const allowed=String(live?env.SIGNUP_LIVE_RECIPIENTS||'':env.SIGNUP_TEST_RECIPIENTS||'').split(',').map(normalizeEmail).filter(Boolean);
   return allowed.includes(email);
 }

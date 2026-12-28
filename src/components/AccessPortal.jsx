@@ -152,7 +152,7 @@ export default function AccessPortal({ onNavigate, onSignedOut }) {
     } catch (error) {
       setMessage(error.message === 'webauthn_unsupported'
         ? 'This browser does not support passkeys. Try a current browser on a device with screen lock enabled.'
-        : messageFor(error, 'Passkey sign-in did not complete. New accounts require a private invitation.'));
+        : messageFor(error, status.account?.signupEnabled?'Passkey sign-in did not complete. If you are new here, create a free account below.':'Passkey sign-in did not complete. New accounts require a private invitation.'));
     } finally { setBusy(''); }
   }
 
@@ -254,7 +254,7 @@ export default function AccessPortal({ onNavigate, onSignedOut }) {
             <button className="btn primary" onClick={() => onNavigate('saved')}><Bookmark /> View saved research</button>
           </>}
           {status.kind === 'ready' && !authenticated && <>
-            {!invite && !verificationFlow && <p>Use the email address from your invitation, or sign in with a registered passkey.</p>}
+            {!invite && !verificationFlow && <p>{account.signupEnabled?'Use the email address you registered with, or sign in with a registered passkey. New here? Create a free account below.':'Use the email address from your invitation or existing account, or sign in with a registered passkey.'}</p>}
             {!invite && <>
             {!verificationFlow&&<>
             <form className="passkey-form" onSubmit={signInWithPassword}>
@@ -329,7 +329,7 @@ export default function AccessPortal({ onNavigate, onSignedOut }) {
         </section>
         <section className="access-guide">
           <h2><LockKeyhole size={20} /> Private workspace</h2>
-          <p>{account?.billing?.enabled ? "Private research is available with a paid plan or invitation-based pilot grant. Save up to 50 items under your own account." : "Access is by invitation. Ask your organisation’s GennyTracks administrator for an invitation and an active pilot grant. Save up to 50 items under your own account."}</p>
+          <p>{status.kind!=="ready"?"Private research requires an eligible paid plan, organisation licence or pilot grant.":account?.billing?.enabled ? "Private research is available with a paid plan or invitation-based pilot grant. Save up to 50 items under your own account." : account?.signupEnabled?"Free registration is open; private research requires eligible paid or organisational access when available, or a pilot grant. Save up to 50 items under your own account.":"Access is by invitation. Ask your organisation’s GennyTracks administrator for an invitation and an active pilot grant. Save up to 50 items under your own account."}</p>
           <ul>
             <li><Search /><div><strong>Research</strong><p>Keep filtered maps, constituencies and notes with the data version you used.</p></div></li>
             <li><FileText /><div><strong>Briefings</strong><p>Reopen selected seats, headlines and verification notes together.</p></div></li>
@@ -340,7 +340,7 @@ export default function AccessPortal({ onNavigate, onSignedOut }) {
         </section>
       </div>
 
-      <BillingPanel authenticated={authenticated} status={account?.billing} onRefresh={refreshAccount} />
+      <BillingPanel authenticated={authenticated} legalReady={Boolean(account?.legalReady)} status={account?.billing} availability={status.kind} onRefresh={refreshAccount} onRetry={async()=>{setStatus({kind:"loading"});try{await refreshAccount();}catch{setStatus({kind:"unavailable"});}}} />
 
       {recoveryCode && <section className="access-card recovery-code-card" aria-live="polite">
         <h3>Save this one-time recovery code</h3>

@@ -20,6 +20,7 @@
   "scripts": {
     "start": "vite",
     "build": "npm run build:data && node scripts/build-research-release.mjs && vite build",
+    "pretest": "npm run build:data && node scripts/build-research-release.mjs",
     "test": "vitest run",
     "build:data": "node --max-old-space-size=6144 scripts/build-data.mjs",
     "release:lab": "node scripts/create-election-lab-release.mjs",

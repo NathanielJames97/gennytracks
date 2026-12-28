@@ -223,6 +223,8 @@
 @media (max-width: 540px) {
   .tool-shell { padding-inline: 8px; --space: 13px; }
   .tool-heading { margin-inline: 7px; }
+  .tool-heading .tool-actions, .tool-heading .page-actions { max-width: 100%; min-width: 0; }
+  .tool-heading .page-actions { flex-wrap: wrap; }
   .tool-heading .page-actions .btn { width: auto; padding: 8px 12px; }
   .compare-tabs .summary-switch button { font-size: 13px; gap: 4px; }
   .delta-track { display: none; }

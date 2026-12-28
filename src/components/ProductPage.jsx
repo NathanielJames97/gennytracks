@@ -48,7 +48,7 @@ function Included({ value }) {
     : <span className="product-not-included"><span aria-hidden="true">—</span><span className="product-cell-text">Not included</span></span>;
 }
 
-function PlanComparison({ status }) {
+function PlanComparison({ status, availability }) {
   const isLive = status?.enabled && status.mode === 'live';
   const isTest = status?.enabled && (status.mode === 'sandbox'
     || (!status.mode && window.location.hostname.endsWith('.gennytracks.pages.dev')));
@@ -56,7 +56,7 @@ function PlanComparison({ status }) {
     <div className="product-heading-row"><div><span className="product-kicker">Research plans</span>
       <h2 id="product-plans-title">Pay for the research tools, not the public data.</h2>
       <p>Explore the archive without a card. Upgrade for a repeatable workspace and deeper analysis.</p></div>
-      <span className="product-status">{isLive ? 'Paid beta · invitations only' : isTest ? 'Sandbox · test payments only'
+      <span className="product-status" role="status">{availability==='loading'?'Checking subscription availability…':availability==='unavailable'?'Availability temporarily unavailable':isLive ? (status?.publicUkSales?'UK subscriptions available':'Paid beta · invitations only') : isTest ? 'Sandbox · test payments only'
         : status?.enabled ? 'See current billing availability in Plans' : 'Subscriptions coming soon'}</span>
     </div>
     <div className="product-table-wrap" role="region" aria-label="Compare plans">
@@ -127,11 +127,12 @@ const studies = [
 
 export default function ProductPage() {
   const [status, setStatus] = useState(null);
+  const [availability,setAvailability]=useState("loading");
   useEffect(() => {
     let active = true;
     fetch('/api/billing/status', { credentials: 'same-origin', cache: 'no-store' })
-      .then(readJsonResponse).then(value => { if (active) setStatus(value); })
-      .catch(() => { if (active) setStatus(null); });
+      .then(readJsonResponse).then(value => { if (active) {setStatus(value);setAvailability("ready");} })
+      .catch(() => { if (active) {setStatus(null);setAvailability("unavailable");} });
     return () => { active = false; };
   }, []);
 
@@ -167,7 +168,7 @@ export default function ProductPage() {
           <div className="product-study-evidence"><strong>{evidence}</strong><span>{measure}</span></div>
         </article>)}
     </section>
-    <PlanComparison status={status}/>
+    <PlanComparison status={status} availability={availability}/>
     <section className="product-trust" aria-labelledby="product-trust-title">
       <span className="product-trust-icon"><LockKeyhole size={27} aria-hidden="true"/></span>
       <div><h2 id="product-trust-title">Show your working.</h2>

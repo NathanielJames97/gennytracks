@@ -16,7 +16,7 @@ export default function BillingOperations({status,onRefresh}){
     finally{setBusy('');}
   };
   return <section className="access-card" aria-label="Cancellation and notices"><h3>Manage your subscription</h3>
-    {['plus','pro'].includes(status.tier)&&<><p>Stop automatic renewal without giving feedback. Your paid access continues until the current period ends.</p>
+    {['plus','pro'].includes(status.pendingTier||status.tier)&&<><p>Stop automatic renewal without giving feedback. Your paid access continues until the current period ends.</p>
       <button className="btn" disabled={!!busy||status.cancelAtPeriodEnd} onClick={()=>cancel('end_at_period')}>{status.cancelAtPeriodEnd?'Auto-renewal stopped':'Stop auto-renewal'}</button>
       <details><summary>Cancel under statutory rights</summary><p>Request immediate cancellation and refund assessment. The first 14 days have cooling-off rights; your other legal rights remain unchanged.</p>
       <button className="btn" disabled={!!busy} onClick={()=>{if(window.confirm('Request immediate cooling-off cancellation? Paid access ends if confirmed.'))void cancel('cooling_off');}}>Cancel within cooling-off period</button>

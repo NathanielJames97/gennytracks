@@ -23,6 +23,7 @@
     "MAIL_ORIGIN": "https://gennytracks.co.uk",
     "MAIL_FROM": "verify@mail.gennytracks.co.uk",
     "MAIL_LIVE_RECIPIENTS": "",
-    "MAIL_SUPPORT": "support@gennytracks.co.uk"
+    "MAIL_SUPPORT": "support@gennytracks.co.uk",
+    "MAIL_LIVE_PUBLIC": "false"
   }
 }

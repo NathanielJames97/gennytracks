@@ -22,5 +22,5 @@ export async function onRequestPost({request,env}) {
     event=await verifyBillingEvent(stripe,raw,signature,env.STRIPE_WEBHOOK_SECRET);
   } catch { return json({error:'invalid_signature'},400); }
   try { await handleBillingEvent({db:env.DB,stripe,env,event});return json({received:true}); }
-  catch { return json({error:'billing_sync_retry'},503); }
+  catch(error) { return json({error:['billing_contract_review_required','billing_scope_review_required'].includes(error.message)?error.message:'billing_sync_retry'},503); }
 }

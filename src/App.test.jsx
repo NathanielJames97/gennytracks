@@ -265,7 +265,7 @@ test('opens pricing from the main navigation and keeps all payments disabled on 
   expect(screen.getByText('£9')).toBeInTheDocument();
   expect(screen.getByText('£25')).toBeInTheDocument();
   expect(screen.getByText('£500')).toBeInTheDocument();
-  expect(screen.getAllByRole('button',{name:'Coming soon'}).every(b=>b.disabled)).toBe(true);
+  expect((await screen.findAllByRole('button',{name:'Coming soon'})).every(b=>b.disabled)).toBe(true);
   expect(api.mock.calls.some(([url])=>String(url).includes('checkout'))).toBe(false);
 },20000);
 
@@ -284,6 +284,6 @@ test('direct Product URL is a safe public route with no purchase action', async 
   api.mockImplementation(url => url === '/api/billing/status' ? Response.json({enabled:false,tier:'free'}) : null);
   open('?view=product');
   expect(await screen.findByRole('heading',{name:/Election research, not just election maps/},{timeout:10000})).toBeInTheDocument();
-  expect(screen.getByText('Subscriptions coming soon')).toBeInTheDocument();
+  expect(await screen.findByText('Subscriptions coming soon')).toBeInTheDocument();
   expect(api.mock.calls.some(([url])=>String(url).includes('checkout'))).toBe(false);
 },20000);

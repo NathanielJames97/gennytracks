@@ -22,7 +22,7 @@ assert.equal(renderLegal(req('terms'),{...env,LEGAL_PUBLISHED:'false'},'terms').
 assert.ok(res.headers.get('content-security-policy').includes("default-src 'none'"));
 assert.equal(await renderLegal(req('terms','HEAD'),env,'terms').text(),'');
 assert.ok((await renderLegal(req('privacy'),env,'privacy').text()).includes('Approved test privacy'));
-const live={...env,BILLING_MODE:'live',BILLING_LIVE_ENABLED:'true',BILLING_LIVE_ORIGIN:'https://gennytracks.co.uk',BILLING_LIVE_SALES_ENABLED:'true',BILLING_TERMS_READY:'true',BILLING_OPERATIONS_ENABLED:'true',BILLING_NOTICES_READY:'true',BILLING_LIVE_PILOT_EMAILS:'pilot@example.test'};
+const live={...env,BILLING_MODE:'live',BILLING_LIVE_ENABLED:'true',BILLING_LIVE_ORIGIN:'https://gennytracks.co.uk',BILLING_LIVE_SALES_ENABLED:'true',BILLING_TERMS_READY:'true',BILLING_OPERATIONS_ENABLED:'true',BILLING_NOTICES_READY:'true',BILLING_LIVE_PILOT_EMAILS:'pilot@example.test',BILLING_LIVE_UK_PILOT_APPROVED:'true',BILLING_LIVE_UK_PROVIDER_GUARD_READY:'true'};
 assert.equal(salesOpen(req('terms'),live,{email:'pilot@example.test'}),true);
 assert.equal(salesOpen(req('terms'),{...live,LEGAL_PUBLISHED:'false'},{email:'pilot@example.test'}),false);
 assert.equal(salesOpen(req('terms'),live,{email:'other@example.test'}),false);

@@ -6,12 +6,12 @@ const fmt=(seconds)=>new Intl.DateTimeFormat('en-GB',{dateStyle:'long',timeZone:
 const gbp=pence=>new Intl.NumberFormat('en-GB',{style:'currency',currency:'GBP'}).format(pence/100);
 const plan=tier=>tier==='plus'?'GennyTracks Plus':'GennyTracks Research Pro';
 export function noticeMessage(kind,p,settings){
-  const {accountUrl,support,operator,termsText,serviceAddress}=settings;
-  const contact='Account and cancellation: '+accountUrl+'\nSupport: '+support+'\nTrader: '+operator;
+  const {accountUrl,support,operator,termsText,serviceAddress,businessPhone}=settings;
+  const contact='Account and cancellation: '+accountUrl+'\nSupport: '+support+'\nTrader: '+operator+(businessPhone?'\nBusiness telephone: '+businessPhone:'');
   switch(kind){
-    case 'contract': return {subject:'Your GennyTracks subscription agreement',text:`${plan(p.tier)} began on ${fmt(p.startedAt)}. Your first payment was ${gbp(p.amount)} and your current paid period ends on ${fmt(p.paidUntil)}. This is a monthly auto-renewing subscription. Cancel future payments via your account before the next renewal.\n\nAgreement version: ${p.termsVersion}\n${termsText}\n\n${contact}${serviceAddress?'\nService address: '+serviceAddress:''}`};
+    case 'contract': return {subject:'Your GennyTracks subscription agreement',text:`${plan(p.tier)} began on ${fmt(p.startedAt)}. Your first payment was ${gbp(p.amount)} and your current paid period ends on ${fmt(p.paidUntil)}. This is a monthly auto-renewing subscription. Cancel future payments via your account before the next renewal.\n\nAgreement version: ${p.termsVersion}${p.contract?.effective?' · Effective '+p.contract.effective:''}\n${termsText}\n\n${contact}${serviceAddress?'\nService address: '+serviceAddress:''}`};
     case 'cooling_off':return {subject:'Your GennyTracks cooling-off cancellation rights',text:`You can cancel during the 14-day initial cooling-off period ending ${fmt(p.coolingUntil)}. Use your online account's cancellation option or contact support to make an unambiguous request. We aim to refund the full first payment for requests in this period and end paid access. This does not restrict your statutory rights.\n\n${contact}`};
-    case 'renewal':return {subject:'GennyTracks renewal reminder: '+fmt(p.due),text:`Your monthly subscription will renew on ${fmt(p.due)} unless you stop auto-renewal before that date. The next payment is ${gbp(p.amount)}. The previous recurring price was ${gbp(p.previousAmount)}${p.previousAmount!==p.amount?' (difference '+gbp(p.amount-p.previousAmount)+')':''}. Further payments are monthly under your chosen plan; check your account for current terms and planned changes. Stop renewal at no charge in your account.\n\n${contact}`};
+    case 'renewal':return {subject:'GennyTracks renewal reminder: '+fmt(p.due),text:`Your monthly subscription will renew on ${fmt(p.due)} unless you stop auto-renewal before that date. The next payment is ${gbp(p.amount)}. The previous recurring price was ${gbp(p.previousAmount)}${p.previousAmount!==p.amount?' (difference '+gbp(p.amount-p.previousAmount)+')':''}. Further recurring payments are monthly under your chosen plan (${gbp(p.minimumFuture??p.amount)} per month at its current recurring price), subject to agreed changes. There is no additional minimum term. Stop renewal at no charge via your account before ${fmt(p.due)}; you may also contact support to give an unambiguous cancellation instruction.\n\n${contact}`};
     case 'end':return {subject:'GennyTracks end-of-subscription confirmation',text:`Your subscription has been set to end on ${fmt(p.end)}. No further renewal is due under this subscription. If you believe this is incorrect or are awaiting a refund, contact support.\n\n${contact}`};
     case 'cancellation_received':return {subject:'GennyTracks cancellation request received',text:`We recorded your ${p.kind==='end_at_period'?'request to stop auto-renewal':'cancellation request'} on ${fmt(p.requestedAt)}. Check your account for provider confirmation. Your request timestamp is preserved; no additional feedback is required. For statutory cancellation, we will review any refund due and confirm the resolution.\n\n${contact}`};
     default:throw Error('unknown_notice');
@@ -42,11 +42,20 @@ export async function dispatchNotices(env,at=epoch()){
       if(row.kind==='renewal'&&(row.subscription_status!=='active'||row.cancel_at_period_end||p.due<=at)){
         await env.DB.prepare("UPDATE billing_notice_jobs SET state='obsolete',lease_until=NULL WHERE id=?1").bind(row.id).run();obsolete++;continue;
       }
-      if(row.kind==='contract'&&row.terms_version!==env.NOTICE_TERMS_VERSION)throw Error('terms_version_unavailable');
+      let messageSettings=cfg;
+      if(row.kind==='contract'){
+        if(cfg.live){
+          const snap=p.contract;
+          if(!snap||snap.termsVersion!==row.terms_version||snap.termsVersion!==p.termsVersion||!snap.operator||!snap.support||!snap.serviceAddress||!snap.termsText||!snap.effective)throw Error('terms_version_unavailable');
+          // Preserve the accepted contract even if a later release revises
+          // public documents; the original text is durable, not a link.
+          messageSettings={...cfg,...snap};
+        }else if(row.terms_version!==env.NOTICE_TERMS_VERSION)throw Error('terms_version_unavailable');
+      }
       const to=row.email.toLowerCase();
       const allowed=String(env.NOTICE_ALLOWED_RECIPIENTS||'').split(',').map(x=>x.trim().toLowerCase()).filter(Boolean);
       if(!cfg.live&&!allowed.includes(to))throw Error('sandbox_recipient_not_allowed');
-      const message=noticeMessage(row.kind,p,cfg);
+      const message=noticeMessage(row.kind,p,messageSettings);
       await env.EMAIL.send({from:{email:env.NOTICE_FROM,name:'GennyTracks'},to,replyTo:{email:cfg.support,name:'GennyTracks Support'},subject:message.subject,text:message.text});
       await env.DB.prepare("UPDATE billing_notice_jobs SET state='sent',sent_at=?1,lease_until=NULL,last_error=NULL WHERE id=?2").bind(epoch(),row.id).run();sent++;
     }catch(e){

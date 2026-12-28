@@ -19,6 +19,15 @@ export function legalConfiguration(env) {
   return {operator,address,support,terms,privacy,termsVersion,privacyVersion,effective};
 }
 export function publicLegalReady(env) { return !!legalConfiguration(env); }
+// Capture the exact approved public terms, never the buyer's address or
+// any credentials. This is copied to a private contract notice only.
+export function contractSnapshot(env) {
+  const cfg=legalConfiguration(env);
+  if(!cfg)return null;
+  const phone=clean(env.LEGAL_BUSINESS_PHONE);
+  return { operator:cfg.operator,serviceAddress:cfg.address,support:cfg.support,
+    businessPhone:phone,termsText:cfg.terms,termsVersion:cfg.termsVersion,effective:cfg.effective };
+}
 const escape = value => String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const headers = {
   'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store',
@@ -45,5 +54,5 @@ export function renderLegal(request, env, kind) {
   const text=isTerms?cfg.terms:cfg.privacy, rev=isTerms?cfg.termsVersion:cfg.privacyVersion;
   return page(title,'Official GennyTracks '+title.toLowerCase(),'<p class="muted">Version '+escape(rev)+' · Effective '+escape(cfg.effective)+'</p>'+
     '<article class="document" aria-label="'+title+'">'+escape(text)+'</article>'+
-    '<section class="details"><h2>Trader and contact</h2><p>'+escape(cfg.operator)+'</p><p class="document">'+escape(cfg.address)+'</p><p>Support: <a href="mailto:'+escape(cfg.support)+'">'+escape(cfg.support)+'</a></p></section>',200,head);
+    '<section class="details"><h2>Trader and contact</h2><p>'+escape(cfg.operator)+'</p><p class="document">Business and service address:<br>'+escape(cfg.address)+'</p><p>Support: <a href="mailto:'+escape(cfg.support)+'">'+escape(cfg.support)+'</a></p>'+ (clean(env.LEGAL_BUSINESS_PHONE)?'<p>Business telephone: '+escape(clean(env.LEGAL_BUSINESS_PHONE))+'</p>':'')+'</section>',200,head);
 }

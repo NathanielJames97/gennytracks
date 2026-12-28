@@ -1,8 +1,10 @@
+import {useUkSetup,pendingUkSetup} from '../../_lib/uk-setup.js';
 import { json, requireDatabase, getSession, isOwnerSubject } from '../../_lib/access.js';
-import { billingReady, paidPlan, billingMode, salesOpen, billingEnabled } from '../../_lib/billing-access.js';
+import { billingReady, paidPlan, billingMode, publicUkSalesOpen, salesOpen, billingEnabled } from '../../_lib/billing-access.js';
 import { operationsEnabled } from '../../_lib/billing-operations.js';
 import { orgPreview } from '../../_lib/organisations.js';
 import { signupEnabled } from '../../_lib/signup.js';
+import { publicLegalReady, PUBLIC_HOST } from '../../_lib/public-legal.js';
 
 export async function onRequestGet({ request, env }) {
   const unavailable = requireDatabase(env);
@@ -19,10 +21,10 @@ export async function onRequestGet({ request, env }) {
       && typeof env.OWNER_SETUP_TOKEN === 'string' && env.OWNER_SETUP_TOKEN.length >= 32;
     const canBill = billingReady(request, env);
     const signup = signupEnabled(request, env);
-    const commerce = { ...(orgPreview(request, env) ? { organisationsEnabled: true } : {}), ...(signup ? { signupEnabled: true } : {}), ...(canBill ? { billing: { enabled: true, tier: 'free', status: 'none',mode:billingMode(request,env),checkoutAvailable:false } } : {}) };
+    const commerce = { ...(new URL(request.url).origin===PUBLIC_HOST&&publicLegalReady(env)?{legalReady:true}:{}), ...(orgPreview(request, env) ? { organisationsEnabled: true } : {}), ...(signup ? { signupEnabled: true } : {}), ...(canBill ? { billing: { enabled: true, tier: 'free', status: 'none',mode:billingMode(request,env),...(publicUkSalesOpen(request,env)?{publicUkSales:true}:{}),checkoutAvailable:false } } : {}) };
     if (!session) return json({ authenticated: false, ownerSetupAvailable, ...commerce });
     if (canBill) {
-      try { commerce.billing = { enabled: true, mode:billingMode(request,env),checkoutAvailable:salesOpen(request,env,session),operationsEnabled:operationsEnabled(request,env), ...(await paidPlan(env.DB, session.subject)) }; }
+      try { const mode=billingMode(request,env),plan=await paidPlan(env.DB,session.subject,undefined,mode==='live'); commerce.billing = { enabled: true, mode,...(publicUkSalesOpen(request,env)?{publicUkSales:true}:{}),ukSetup:useUkSetup(env),pendingSetupTier:useUkSetup(env)?await pendingUkSetup(env.DB,session.subject):null,checkoutAvailable:plan.status!=='contract_pending'&&salesOpen(request,env,session),operationsEnabled:operationsEnabled(request,env), ...plan }; }
       catch { commerce.billing = { enabled: false, tier: 'free', status: 'unavailable' }; }
     }
 

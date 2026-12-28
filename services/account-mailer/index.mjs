@@ -16,7 +16,8 @@ export default {
       const raw=await request.text();if(raw.length>2048)return response(413);
       const {email,token,kind}=JSON.parse(raw);const to=normalise(email);
       const allowlist=String((env.MAILER_MODE==='live'?env.MAIL_LIVE_RECIPIENTS:env.MAIL_TEST_RECIPIENTS)||'').split(',').map(normalise).filter(Boolean);
-      if(!allowlist.includes(to)||!['signup','reset'].includes(kind)||typeof token!=='string'||!/^[A-Za-z0-9_-]{43}$/.test(token))return response(400);
+      const open=env.MAILER_MODE==='live'&&env.MAIL_LIVE_PUBLIC==='true'&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)&&to.length<=254;
+      if(!open&&!allowlist.includes(to)||!['signup','reset'].includes(kind)||typeof token!=='string'||!/^[A-Za-z0-9_-]{43}$/.test(token))return response(400);
       const link=new URL('/?view=access',origin);link.hash=kind+'='+encodeURIComponent(token);
       const signup=kind==='signup';
       await env.EMAIL.send({from:{email:env.MAIL_FROM,name:'GennyTracks'},to,...(support?{replyTo:{email:support,name:'GennyTracks Support'}}:{}),

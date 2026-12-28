@@ -21,7 +21,7 @@ test('markets actual archive evidence, exact study links and planned subscriptio
   expect(url.searchParams.get('dataHash')).toHaveLength(64);
   expect(new URL(screen.getByRole('link', { name: 'Explore the counterfactual' }).href).searchParams.get('view')).toBe('lab');
   expect(new URL(screen.getByRole('link', { name: 'Open teaching studio' }).href).searchParams.get('lesson')).toBe('studio');
-  expect(screen.getByText('Subscriptions coming soon')).toBeInTheDocument();
+  expect(await screen.findByText('Subscriptions coming soon')).toBeInTheDocument();
   expect(screen.getAllByText('£9').length).toBeGreaterThan(0);
   expect(screen.getAllByText('£25').length).toBeGreaterThan(0);
   expect(screen.getAllByText('£500').length).toBeGreaterThan(0);
@@ -40,4 +40,14 @@ test('shows availability for an explicitly enabled live billing mode', async () 
   mockStatus({ enabled: true, mode: 'live', tier: 'free' });
   render(<ProductPage />);
   expect(await screen.findByText('Paid beta · invitations only')).toBeInTheDocument();
+});
+
+test('shows unresolved or failed availability truthfully instead of claiming subscriptions are coming soon', async () => {
+  let reject;
+  vi.stubGlobal('fetch',vi.fn(()=>new Promise((resolve, fail)=>{reject=fail;})));
+  render(<ProductPage />);
+  expect(screen.getByText('Checking subscription availability…')).toBeInTheDocument();
+  expect(screen.queryByText('Subscriptions coming soon')).not.toBeInTheDocument();
+  reject(new Error('offline'));
+  expect(await screen.findByText('Availability temporarily unavailable')).toBeInTheDocument();
 });

@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { afterEach,expect,it,vi } from 'vitest';
-import { billingMode,billingReady,salesOpen,featureAccess } from './billing-access.js';
+import { billingMode,billingReady,salesOpen,publicUkSalesOpen,featureAccess } from './billing-access.js';
 import { signupMode,recipientAllowed } from './signup.js';
 import { onRequestPost as signupRequest } from '../api/auth/signup/request.js';
 import { onRequestPost as signupComplete } from '../api/auth/signup/complete.js';
@@ -13,8 +13,9 @@ let db;
 afterEach(()=>{db?.close();db=null;});
 const live='https://gennytracks.co.uk',preview='https://billing-test.gennytracks.pages.dev';
 const request=(origin,path,body,session)=>new Request(origin+path,{method:body===undefined?'GET':'POST',headers:{Origin:origin,'Content-Type':'application/json','CF-Connecting-IP':'192.0.2.55',...(session?{Cookie:'gt_session='+session}:{})},...(body===undefined?{}:{body:JSON.stringify(body)})});
-const full={STRIPE_SECRET_KEY:'rk_live_fixture',STRIPE_WEBHOOK_SECRET:'whsec_fixture',STRIPE_PLUS_PRICE_ID:'price_plus',STRIPE_PRO_PRICE_ID:'price_pro',STRIPE_INSTITUTIONAL_PRICE_ID:'price_org',STRIPE_PORTAL_CONFIGURATION_ID:'bpc_fixture',
-  BILLING_MODE:'live',BILLING_LIVE_ENABLED:'true',BILLING_LIVE_ORIGIN:live,BILLING_LIVE_SALES_ENABLED:'true',BILLING_TERMS_READY:'true',BILLING_TERMS_VERSION:'fixture-v1',BILLING_OPERATIONS_ENABLED:'true',BILLING_NOTICES_READY:'true',BILLING_LIVE_PILOT_EMAILS:'pilot@example.test'};
+const legal={LEGAL_PUBLISHED:'true',LEGAL_TRADER_NAME:'Fixture trader',LEGAL_SERVICE_ADDRESS:'Fixture only',LEGAL_SUPPORT_EMAIL:'support@example.test',BILLING_TERMS_PUBLIC_TEXT:'Fixture terms',LEGAL_PRIVACY_PUBLIC_TEXT:'Fixture privacy',BILLING_TERMS_VERSION:'fixture-v1',LEGAL_PRIVACY_VERSION:'fixture-v1',LEGAL_EFFECTIVE_DATE:'2026-12-27'};
+const full={...legal,STRIPE_SECRET_KEY:'rk_live_fixture',STRIPE_WEBHOOK_SECRET:'whsec_fixture',STRIPE_PLUS_PRICE_ID:'price_plus',STRIPE_PRO_PRICE_ID:'price_pro',STRIPE_INSTITUTIONAL_PRICE_ID:'price_org',STRIPE_PORTAL_CONFIGURATION_ID:'bpc_fixture',
+  BILLING_MODE:'live',BILLING_LIVE_ENABLED:'true',BILLING_LIVE_ORIGIN:live,BILLING_LIVE_SALES_ENABLED:'true',BILLING_TERMS_READY:'true',BILLING_TERMS_VERSION:'fixture-v1',BILLING_OPERATIONS_ENABLED:'true',BILLING_NOTICES_READY:'true',BILLING_LIVE_PILOT_EMAILS:'pilot@example.test',BILLING_LIVE_UK_PILOT_APPROVED:'true',BILLING_LIVE_UK_PROVIDER_GUARD_READY:'true'};
 it('requires explicit production gates and live restricted key at the canonical origin; separate sandbox and existing paid access',()=>{
   const r=request(live,'/');
   expect(billingMode(r,{})).toBeNull();
@@ -26,6 +27,7 @@ it('requires explicit production gates and live restricted key at the canonical 
   expect(salesOpen(r,full,null)).toBe(false);
   expect(salesOpen(r,full,{email:'outside@example.test'})).toBe(false);
   expect(salesOpen(r,full,{email:'PILOT@example.test'})).toBe(true);
+  for(const gate of ['LEGAL_PUBLISHED','BILLING_LIVE_UK_PILOT_APPROVED','BILLING_LIVE_UK_PROVIDER_GUARD_READY'])expect(salesOpen(r,{...full,[gate]:'false'},{email:'pilot@example.test'})).toBe(false);
   expect(salesOpen(r,{...full,BILLING_TERMS_READY:'false'},{email:'pilot@example.test'})).toBe(false);
   expect(salesOpen(r,{...full,BILLING_LIVE_SALES_ENABLED:'false'},{email:'pilot@example.test'})).toBe(false);
   expect(billingReady(r,{...full,BILLING_LIVE_SALES_ENABLED:'false'})).toBe(true);
@@ -45,10 +47,11 @@ it('rejects a live checkout for non-pilot even with live config, without any Str
   expect(db.prepare('SELECT COUNT(*) AS n FROM billing_customers').get().n).toBe(0);
 });
 it('requires a separately gated service-binding production mailer and explicit beta allowlist',()=>{
-  const env={SIGNUP_ENABLED:'true',SIGNUP_ORIGIN:live,SIGNUP_LIVE_ENABLED:'true',SIGNUP_LIVE_RECIPIENTS:'pilot@example.test',ACCOUNT_MAILER:{fetch:vi.fn()}};
+  const env={...legal,SIGNUP_ENABLED:'true',SIGNUP_ORIGIN:live,SIGNUP_LIVE_ENABLED:'true',SIGNUP_LIVE_RECIPIENTS:'pilot@example.test',ACCOUNT_MAILER:{fetch:vi.fn()}};
   expect(signupMode(request(live,'/'),env)).toBe('live');
   expect(signupMode(request(live,'/'),{...env,ACCOUNT_MAILER:undefined})).toBeNull();
   expect(signupMode(request(preview,'/'),env)).toBeNull();
+  expect(signupMode(request(live,'/'),{...env,LEGAL_PUBLISHED:'false'})).toBeNull();
   expect(recipientAllowed(env,'pilot@example.test')).toBe(true);
   expect(recipientAllowed(env,'other@example.test')).toBe(false);
 });
@@ -72,3 +75,5 @@ it('one-time verified configured owner email gets original owner role and recove
   expect((await requirePilotAccess(request(preview,'/api/pilot/workspace',undefined,owner.session),env)).grant.source).toBe('owner');
   expect((await (await me({request:request(preview,'/api/auth/me',undefined,guest.session),env})).json()).isOwner).toBe(false);
 });
+
+it('public UK mode requires explicit switch, verified account and all readiness gates',()=>{const r=request(live,'/'),e={...full,BILLING_LIVE_UK_PUBLIC:'true',BILLING_LIVE_UK_APP_GUARD_READY:'true',BILLING_LIVE_UK_PROVIDER_GUARD_READY:'false'},verified={subject:'verified',email:'public@example.test',auth_method:'password'};delete e.BILLING_LIVE_PILOT_EMAILS;expect(publicUkSalesOpen(r,e)).toBe(true);expect(salesOpen(r,e,verified)).toBe(true);expect(salesOpen(r,e,null)).toBe(false);expect(salesOpen(r,e,{...verified,auth_method:'google'})).toBe(false);expect(salesOpen(r,{...e,BILLING_LIVE_UK_PUBLIC:'false'},verified)).toBe(false);for(const k of ['BILLING_LIVE_UK_APP_GUARD_READY','BILLING_LIVE_SALES_ENABLED','BILLING_NOTICES_READY','LEGAL_PUBLISHED'])expect(salesOpen(r,{...e,[k]:'false'},verified)).toBe(false);});

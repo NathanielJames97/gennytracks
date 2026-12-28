@@ -143,3 +143,11 @@ describe('Election Lab access screens', () => {
     expect(JSON.parse(changeCall[1].body)).toMatchObject({ action: 'revoke', subject: 'member-sub' });
   });
 });
+
+it('distinguishes public account registration from invitation-only setup', async () => {
+  global.fetch=vi.fn(async()=>jsonResponse({authenticated:false,signupEnabled:true,billing:{enabled:true,mode:'live',publicUkSales:true}}));
+  render(<AccessPortal onNavigate={vi.fn()}/>);
+  expect(await screen.findByText(/email address you registered with/)).toBeInTheDocument();
+  expect(screen.getByRole('button',{name:'Create a free account'})).toBeInTheDocument();
+  expect(screen.queryByText(/Use the email address from your invitation/)).not.toBeInTheDocument();
+});
